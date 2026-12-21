@@ -14,4 +14,3 @@ extern const Font serifb24;
 extern const Font serifb28;
 extern const Font serifb34;
 extern const Font serifb40;
-extern const Font serifb96;

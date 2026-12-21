@@ -67,6 +67,13 @@ void gfxDither(int x, int y, int w, int h) {
       if (((xx + yy) & 1) == 0) gfxPixel(xx, yy, BLACK);
 }
 
+void gfxBitmapCentre(const Bitmap& b, int cx, int y) {
+  const int stride = (b.w + 7) / 8, x0 = cx - b.w / 2, y0 = y - b.h;
+  for (int row = 0; row < b.h; row++)
+    for (int col = 0; col < b.w; col++)
+      if (b.bits[row * stride + (col >> 3)] & (0x80 >> (col & 7))) gfxPixel(x0 + col, y0 + row, BLACK);
+}
+
 uint32_t utf8Next(const char*& p, const char* end) {
   const uint8_t* s = (const uint8_t*)p;
   if (p >= end) return 0;

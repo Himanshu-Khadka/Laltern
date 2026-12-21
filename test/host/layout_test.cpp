@@ -1,4 +1,4 @@
-// Host test: paginate a Laltern text file and write a few pages as PBM images.
+// Host test: paginate a EZREAD text file and write a few pages as PBM images.
 //   g++ -std=c++17 -Itest/host/stub -Isrc test/host/layout_test.cpp src/layout.cpp src/gfx.cpp -o /tmp/lt
 //   usage: lt text size [outdir] [rotation 0..3]
 #include <cstdio>

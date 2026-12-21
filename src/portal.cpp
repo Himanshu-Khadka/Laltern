@@ -27,19 +27,19 @@ static bool upAllowed = false;
 
 static void touch() { lastActivity = millis(); }
 
-// Pages reached through Laltern's own network need no code: joining it already
+// Pages reached through EZREAD's own network need no code: joining it already
 // took the Wi-Fi password. Through the home network they need the code.
 static bool viaOwnNetwork() { return server->client().localIP() == WiFi.softAPIP(); }
 
 static bool allowed() {
   if (viaOwnNetwork()) return true;
-  return server->authenticate("laltern", settings.accessCode.c_str());
+  return server->authenticate("ezread", settings.accessCode.c_str());
 }
 
 static bool guard() {
   touch();
   if (allowed()) return true;
-  server->requestAuthentication(BASIC_AUTH, LALTERN_NAME, "Enter the 4-digit code shown on the reader.");
+  server->requestAuthentication(BASIC_AUTH, EZREAD_NAME, "Enter the 4-digit code shown on the reader.");
   return false;
 }
 
@@ -66,8 +66,8 @@ static void handleRoot() {
 static void handleInfo() {
   if (!guard()) return;
   JsonDocument doc;
-  doc["name"] = LALTERN_NAME;
-  doc["version"] = LALTERN_VERSION;
+  doc["name"] = EZREAD_NAME;
+  doc["version"] = EZREAD_VERSION;
   doc["free"] = sdFreeBytes();
   doc["total"] = sdTotalBytes();
   doc["ssid"] = settings.homeSsid;
@@ -138,7 +138,7 @@ static void handleUploadChunk() {
       upError = "Too many books with this name";
       return;
     }
-    upTemp = String(LALTERN_DIR "/upload.part");
+    upTemp = String(EZREAD_DIR "/upload.part");
     SD_MMC.remove(upTemp);
     upFile = SD_MMC.open(upTemp, FILE_WRITE);
     if (!upFile) upError = "Could not write to the card";
@@ -230,7 +230,7 @@ static void handleWifi() {
 static void handleNotFound() {
   touch();
   // Phones check a few known addresses to find sign-in pages; send them all
-  // to the portal so it opens by itself on Laltern's network.
+  // to the portal so it opens by itself on EZREAD's network.
   if (viaOwnNetwork()) {
     server->sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
     server->send(302, "text/plain", "");
@@ -245,7 +245,7 @@ bool portalStart() {
   uint8_t mac[6];
   WiFi.macAddress(mac);
   char name[20];
-  snprintf(name, sizeof name, "%s-%02X%02X", LALTERN_NAME, mac[4], mac[5]);
+  snprintf(name, sizeof name, "%s-%02X%02X", EZREAD_NAME, mac[4], mac[5]);
   apName = name;
   WiFi.persistent(false);
   WiFi.mode(settings.homeSsid.isEmpty() ? WIFI_AP : WIFI_AP_STA);
@@ -268,7 +268,7 @@ bool portalStart() {
   server->on("/api/wifi", HTTP_POST, handleWifi);
   server->onNotFound(handleNotFound);
   server->begin();
-  MDNS.begin("laltern");
+  MDNS.begin("ezread");
   MDNS.addService("http", "tcp", 80);
   active = true;
   received = 0;

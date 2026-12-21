@@ -123,7 +123,7 @@ bool readerOpen(const Book& b, String& err) {
     for (int i = 0; i < 8; i++) SD_MMC.remove(bookPagesPath(cur, i));
   }
   if (cur.textLen == 0) {
-    err = "This book has no text Laltern can show.";
+    err = "This book has no text EZREAD can show.";
     return false;
   }
   if (!loadPages(settings.textSize) && !buildPages(settings.textSize)) {

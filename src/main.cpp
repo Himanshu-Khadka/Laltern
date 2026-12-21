@@ -1,4 +1,4 @@
-// Laltern: an e-book reader for the Waveshare ESP32-S3-ePaper-3.97 board.
+// EZREAD: an e-book reader for the Waveshare ESP32-S3-ePaper-3.97 board.
 //
 // Buttons
 //   Library   up/down move, hold to jump a page; centre opens;
@@ -18,6 +18,7 @@
 #include "input.h"
 #include "layout.h"
 #include "library.h"
+#include "logo.h"
 #include "portal.h"
 #include "power.h"
 #include "reader.h"
@@ -83,14 +84,14 @@ static int findBook(const String& key) {
 
 static void drawLibrary() {
   if (!sdReady()) {
-    uiMessage(LALTERN_NAME,
+    uiMessage(EZREAD_NAME,
               "No memory card found.\n\nPut a microSD card (FAT32) in the slot, then press centre. "
               "Books go in a folder called \"books\" on the card.",
               "Centre: check again   BOOT: settings   Hold BOOT: sleep");
     return;
   }
   if (books.empty()) {
-    uiMessage(LALTERN_NAME,
+    uiMessage(EZREAD_NAME,
               "No books yet.\n\nTo add some, open Settings and choose \"Send books over Wi-Fi\", or copy "
               "EPUB or TXT files into the \"books\" folder on the memory card.",
               "BOOT: settings   Hold BOOT: sleep");
@@ -114,7 +115,7 @@ static void drawLibrary() {
     r.detail = d;
     rows.push_back(r);
   }
-  String title = String(LALTERN_NAME) + "  \xC2\xB7  Library";
+  String title = String(EZREAD_NAME) + "  \xC2\xB7  Library";
   uiList(title.c_str(), rows, libSel, "Centre: open   BOOT: settings   Hold BOOT: sleep");
 }
 
@@ -203,7 +204,7 @@ static void drawSettings() {
       case S_RESCAN: r.text = "Look for new books on the card"; break;
       case S_SLEEPNOW: r.text = "Sleep now"; break;
       case S_OFF: r.text = "Switch off"; break;
-      case S_ABOUT: r.text = "About " LALTERN_NAME; break;
+      case S_ABOUT: r.text = "About " EZREAD_NAME; break;
     }
     rows.push_back(r);
   }
@@ -257,10 +258,10 @@ static void drawPortal() {
 
 static void drawAbout() {
   gfxClear();
-  uiHeader("About " LALTERN_NAME);
+  uiHeader("About " EZREAD_NAME);
   const int W = gfxWidth();
-  gfxTextCentre(serifb40, W / 2, 120, LALTERN_NAME);
-  gfxTextCentre(sans16, W / 2, 150, "Version " LALTERN_VERSION);
+  gfxBitmapCentre(logoSmall, W / 2, 120);
+  gfxTextCentre(sans16, W / 2, 150, "Version " EZREAD_VERSION);
   const int x = gfxPortrait() ? 36 : 120, maxW = W - x - 36;
   int y = 205;
   char line[96];
@@ -556,7 +557,7 @@ static void handle(InputEvent e) {
           } else if (portalStart()) {
             screen = PORTAL;
           } else {
-            showNotice("Wi-Fi did not start", "Laltern could not start its Wi-Fi network. Try again in a moment.", SETTINGS);
+            showNotice("Wi-Fi did not start", "EZREAD could not start its Wi-Fi network. Try again in a moment.", SETTINGS);
           }
           break;
         case S_RESCAN:
@@ -607,7 +608,7 @@ void setup() {
   inputBegin();
   powerBegin();
   if (!uiBegin()) {
-    Serial.println("[laltern] not enough memory for the display");
+    Serial.println("[ezread] not enough memory for the display");
     while (true) delay(1000);
   }
   sdBegin();
@@ -626,8 +627,8 @@ void setup() {
   // If the last run ended in a crash, say so once instead of failing silently.
   esp_reset_reason_t why = esp_reset_reason();
   if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT) {
-    showNotice("Laltern restarted",
-               "Something went wrong and Laltern had to restart. Your books and places are safe.\n\n"
+    showNotice("EZREAD restarted",
+               "Something went wrong and EZREAD had to restart. Your books and places are safe.\n\n"
                "If it happens again with the same book, try copying that book to the card again.",
                LIBRARY);
   }

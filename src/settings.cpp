@@ -13,7 +13,9 @@ static String randomString(const char* alphabet, int n) {
 }
 
 void settingsLoad() {
-  prefs.begin("laltern", true);
+  // Before the rename to EZREAD, settings were stored under "laltern". The
+  // read-only open fails when nothing has been saved under the new name yet.
+  const bool migrate = !prefs.begin("ezread", true) && prefs.begin("laltern", true);
   settings.textSize = prefs.getInt("size", 1);
   settings.orientation = prefs.getInt("orient", 1);
   settings.refreshMode = prefs.getInt("rmode", 0);
@@ -30,7 +32,7 @@ void settingsLoad() {
   if (settings.orientation < 0 || settings.orientation > 3) settings.orientation = 1;
   if (settings.refreshMode < 0 || settings.refreshMode > 1) settings.refreshMode = 0;
   if (settings.refreshEvery != 0 && (settings.refreshEvery < 2 || settings.refreshEvery > 50)) settings.refreshEvery = 8;
-  bool changed = false;
+  bool changed = migrate;
   if (settings.apPass.length() < 8) {
     // No look-alike characters, so it is easy to type on a phone.
     settings.apPass = randomString("abcdefghjkmnpqrstuvwxyz23456789", 8);
@@ -44,7 +46,7 @@ void settingsLoad() {
 }
 
 void settingsSave() {
-  prefs.begin("laltern", false);
+  prefs.begin("ezread", false);
   prefs.putInt("size", settings.textSize);
   prefs.putInt("orient", settings.orientation);
   prefs.putInt("rmode", settings.refreshMode);

@@ -1,6 +1,6 @@
 // Wi-Fi portal for sending books from a phone or computer.
 //
-// Laltern starts its own Wi-Fi network (WPA2, password shown on screen) and a
+// EZREAD starts its own Wi-Fi network (WPA2, password shown on screen) and a
 // small web page. If a home network is saved, it also joins that network;
 // pages opened through the home network ask for the 4-digit access code.
 #pragma once

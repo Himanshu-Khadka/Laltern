@@ -1,4 +1,4 @@
-// Turns EPUB and TXT books into Laltern's simple text form, once per book.
+// Turns EPUB and TXT books into EZREAD's simple text form, once per book.
 //
 // Output text: UTF-8, one paragraph per line ('\n'), a paragraph starting
 // with '\x01' is a heading, '\f' starts a new page (a new chapter).

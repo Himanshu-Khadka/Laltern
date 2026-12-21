@@ -1,6 +1,6 @@
 // Page layout for book text.
 //
-// Book text is stored in Laltern's own simple form (see convert.cpp):
+// Book text is stored in EZREAD's own simple form (see convert.cpp):
 //   paragraphs end with '\n', a paragraph that starts with '\x01' is a
 //   heading, and '\f' forces a new page (chapter starts).
 // The same function both measures pages (draw=false) and draws them, so the

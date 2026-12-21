@@ -3,6 +3,7 @@
 #include "board.h"
 #include "epd.h"
 #include "gfx.h"
+#include "logo.h"
 #include "power.h"
 #include "settings.h"
 #include "fonts.h"
@@ -182,7 +183,7 @@ void uiSleepScreen(const char* reading) {
   gfxClear();
   frame();
   const int cy = H() / 2;
-  gfxTextCentre(serifb96, W() / 2, cy - 20, LALTERN_NAME);
+  gfxBitmapCentre(logoLarge, W() / 2, cy - 20);
   ornament(cy + 22);
   gfxTextCentre(serifb40, W() / 2, cy + 90, "Sleeping");
   if (reading && *reading) centreFit(serif20, cy + 138, reading);
@@ -194,7 +195,7 @@ void uiOffScreen() {
   gfxClear();
   frame();
   const int cy = H() / 2;
-  gfxTextCentre(serifb96, W() / 2, cy - 10, LALTERN_NAME);
+  gfxBitmapCentre(logoLarge, W() / 2, cy - 10);
   ornament(cy + 32);
   gfxTextCentre(serifb40, W() / 2, cy + 100, "Switched off");
   if (gfxPortrait()) {

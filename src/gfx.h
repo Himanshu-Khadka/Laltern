@@ -38,5 +38,13 @@ void gfxTextRight(const Font& f, int rx, int y, const char* s, Ink c = BLACK);
 // Word-wrapped paragraph; returns the baseline after the last line.
 int gfxWrap(const Font& f, int x, int y, int maxW, int lineH, const char* s, Ink c = BLACK, int maxLines = 99);
 
+// One-bit picture: rows padded to whole bytes, bit set = black.
+struct Bitmap {
+  const uint8_t* bits;
+  int w, h;
+};
+// Centred on cx, with its bottom edge at y.
+void gfxBitmapCentre(const Bitmap& b, int cx, int y);
+
 void gfxBattery(int x, int y, int percent, bool charging);
 void gfxQr(const char* text, int x, int y, int scale);

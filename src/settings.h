@@ -9,10 +9,10 @@ struct Settings {
   int refreshEvery = 8;   // partial updates between full refreshes
   int sleepMinutes = 10;  // 0 = never
   String homeSsid, homePass;
-  String apPass;          // password of Laltern's own Wi-Fi
+  String apPass;          // password of EZREAD's own Wi-Fi
   String accessCode;      // asked for when used over the home network
   uint32_t seq = 0;       // reading order counter
-  String lastKey;         // book open when Laltern went to sleep
+  String lastKey;         // book open when EZREAD went to sleep
 };
 
 extern Settings settings;

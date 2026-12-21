@@ -1,8 +1,8 @@
 // Pin map and fixed facts for the Waveshare ESP32-S3-ePaper-3.97 board.
 #pragma once
 
-#define LALTERN_NAME "Laltern"
-#define LALTERN_VERSION "1.2.0"
+#define EZREAD_NAME "EZREAD"
+#define EZREAD_VERSION "1.2.0"
 
 // 3.97" e-paper, 800 x 480, one bit per pixel.
 #define EPD_W 800

@@ -1,4 +1,4 @@
-// Draws Laltern's main screens to PBM files for a visual check.
+// Draws EZREAD's main screens to PBM files for a visual check.
 #include <cstdio>
 #include <cstdlib>
 #include "board.h"
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
       {"A Very Long Title That Will Certainly Not Fit On One Line Of The Library Screen At All", "Someone  \xC2\xB7  EPUB, new", ""},
       {"The Keeper", "A. Sample Writer  \xC2\xB7  100% read", ""},
       {"Fifth", "EPUB, new", ""}, {"Sixth", "EPUB, new", ""}, {"Seventh", "EPUB, new", ""}};
-  uiList("Laltern  \xC2\xB7  Library", rows, 1, "Centre: open   BOOT: settings   Hold BOOT: sleep");
+  uiList("EZREAD  \xC2\xB7  Library", rows, 1, "Centre: open   BOOT: settings   Hold BOOT: sleep");
   uiPresent(REFRESH_FULL);
   std::vector<ListRow> menu = {{"Contents", "", "6"}, {"Bookmarks", "", "2"}, {"Add bookmark here", "", ""},
                                {"Text size", "", "Medium"}, {"Go to the beginning", "", ""}, {"Settings", "", ""},
@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
   std::vector<ListRow> set = {{"Send books over Wi-Fi", "", ""}, {"Text size", "", "Medium"},
                               {"Screen", "", "Portrait"}, {"Page refresh", "", "Partial"}, {"Clean full refresh", "", "Every 8 pages"}, {"Sleep when idle for", "", "10 min"},
                               {"Look for new books on the card", "", ""}, {"Sleep now", "", ""},
-                              {"Switch off", "", ""}, {"About Laltern", "", ""}};
+                              {"Switch off", "", ""}, {"About EZREAD", "", ""}};
   uiList("Settings", set, 3, "Centre: choose or change   BOOT: back");
   uiPresent(REFRESH_FULL);
   uiProgress("The Keeper", "Preparing \"keeper.epub\" for reading. This happens once.", 40);
@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
   gfxHLine(left, H - 4, right - left);
   gfxFill(left, H - 5, (right - left) * 12 / 34, 3);
   uiPresent(REFRESH_FULL);
-  uiMessage("Laltern", "No books yet.\n\nTo add some, open Settings and choose \"Send books over Wi-Fi\", or copy EPUB or TXT files into the \"books\" folder on the memory card.", "BOOT: settings   Hold BOOT: sleep");
+  uiMessage("EZREAD", "No books yet.\n\nTo add some, open Settings and choose \"Send books over Wi-Fi\", or copy EPUB or TXT files into the \"books\" folder on the memory card.", "BOOT: settings   Hold BOOT: sleep");
   uiPresent(REFRESH_FULL);
   return 0;
 }

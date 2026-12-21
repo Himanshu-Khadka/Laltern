@@ -80,7 +80,7 @@ static std::string trim(const std::string& s) {
   return s.substr(a, b - a);
 }
 
-// Writes Laltern text with whitespace folded and paragraphs tracked.
+// Writes EZREAD text with whitespace folded and paragraphs tracked.
 class TextOut {
  public:
   bool open(const char* path) { n_ = 0; total_ = 0; atPara_ = true; space_ = false; return f_.open(path, "w"); }

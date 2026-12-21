@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 1-bit bitmap font headers for Laltern from TrueType fonts.
+"""Generate 1-bit bitmap font headers for EZREAD from TrueType fonts.
 
 Usage:  python3 tools/make_fonts.py [--fontdir DIR]
 
@@ -35,7 +35,6 @@ FONTS = [
     ("sansb19", "DejaVuSans-Bold.ttf", 19),
     ("sansb24", "DejaVuSans-Bold.ttf", 24),
     ("serifb40", "DejaVuSerif-Bold.ttf", 40),
-    ("serifb96", "DejaVuSerif-Bold.ttf", 96, "Laltern"),
 ]
 
 

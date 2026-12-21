@@ -13,4 +13,3 @@
 #include "fonts/serifb28.h"
 #include "fonts/serifb34.h"
 #include "fonts/serifb40.h"
-#include "fonts/serifb96.h"

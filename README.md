@@ -1,6 +1,6 @@
-# Laltern
+# EZREAD
 
-Laltern is e-book reader firmware for the **Waveshare ESP32-S3-ePaper-3.97** board
+EZREAD is e-book reader firmware for the **Waveshare ESP32-S3-ePaper-3.97** board
 (ESP32-S3 with a 3.97 inch, 800 × 480 black-and-white e-paper panel, microSD
 slot and battery charger). It reads **EPUB** and **TXT** books from the memory
 card, remembers your place in every book, keeps bookmarks, and lets you send
@@ -16,6 +16,8 @@ books from a phone or laptop over Wi-Fi.
 
 The `firmware/` folder has `Laltern-1.2.0-factory.bin`, one file that holds
 everything (boot loader, partition table and app). It goes at address `0x0`.
+These ready-made files were built before the rename and still show the old name,
+Laltern. Build from source to get EZREAD.
 
 1. Connect the board to your computer with a USB data cable.
 2. If the board is not found, unplug it, hold **BOOT** while plugging the
@@ -39,13 +41,13 @@ To flash the parts separately instead: `bootloader.bin` at `0x0`,
 ## Prepare the memory card
 
 Format a microSD card as **FAT32** and put books in a folder called `books`
-(Laltern makes the folder if it is missing). Sub-folders work too, up to three
+(EZREAD makes the folder if it is missing). Sub-folders work too, up to three
 levels deep. Books in the card's top folder are listed as well.
 
-Laltern keeps its own files in a hidden `.laltern` folder: converted text, page
-positions and bookmarks. Deleting that folder is safe; Laltern rebuilds it, but
-places and bookmarks are lost. Books read with the earlier test builds keep
-their places: an old `.linden` or `.recto` folder is renamed on first start.
+EZREAD keeps its own files in a hidden `.ezread` folder: converted text, page
+positions and bookmarks. Deleting that folder is safe; EZREAD rebuilds it, but
+places and bookmarks are lost. Books read with earlier versions keep their
+places: an old `.laltern`, `.linden` or `.recto` folder is renamed on first start.
 
 ## Buttons
 
@@ -71,32 +73,32 @@ and choose **Bookmarks** to jump to one (hold centre there to delete it).
 ## Sending books over Wi-Fi
 
 1. Open **Settings → Send books over Wi-Fi**.
-2. The screen shows a Wi-Fi network called `Laltern-XXXX` with its password and
+2. The screen shows a Wi-Fi network called `EZREAD-XXXX` with its password and
    a QR code. Join it on your phone (scan the code with the camera) or laptop.
 3. Open **http://192.168.4.1** (many phones open it by themselves). Choose or
    drop EPUB and TXT files; they are saved to `books/` on the card. You can
    also see and delete books there.
-4. Press **BOOT** on Laltern when you are done. New books appear in the library.
+4. Press **BOOT** on EZREAD when you are done. New books appear in the library.
 
-Optional: on that page, save your home Wi-Fi. While the portal is open, Laltern
+Optional: on that page, save your home Wi-Fi. While the portal is open, EZREAD
 then also joins your home network and shows its address there, so you can
 upload without switching networks. Pages opened through the home network ask
-for user name `laltern` and the 4-digit code shown on the screen and in
-**About Laltern**. Wi-Fi is off at all other times.
+for user name `ezread` and the 4-digit code shown on the screen and in
+**About EZREAD**. Wi-Fi is off at all other times.
 
 ## Sleep, wake and battery
 
-- **Hold BOOT** (or choose **Sleep now**) to sleep. The screen shows the Laltern
+- **Hold BOOT** (or choose **Sleep now**) to sleep. The screen shows the EZREAD
   sleep page with the book you were reading. Wi-Fi, the card and the panel
   are switched off and the chip goes into deep sleep.
-- Press **up, centre or down** to wake. If you were reading, Laltern opens the
+- Press **up, centre or down** to wake. If you were reading, EZREAD opens the
   same page again.
-- Laltern also sleeps by itself after 10 minutes without a press (change it
+- EZREAD also sleeps by itself after 10 minutes without a press (change it
   under **Settings → Sleep when idle for**, or set Never).
-- On battery, Laltern rests the chip between page turns.
+- On battery, EZREAD rests the chip between page turns.
 - **Settings → Switch off** turns the board off through its power chip. Press
   the power button or plug in USB to switch on.
-- When the battery is nearly empty, Laltern saves your place and sleeps.
+- When the battery is nearly empty, EZREAD saves your place and sleeps.
 
 ## Settings
 
@@ -124,7 +126,7 @@ for user name `laltern` and the 4-digit code shown on the screen and in
   or "PART TWO" become the contents list. Project Gutenberg's licence header
   and footer are left out of the reading text.
 
-The first time a book is opened Laltern converts it once and shows progress.
+The first time a book is opened EZREAD converts it once and shows progress.
 
 ## Build from source
 
@@ -139,7 +141,7 @@ pio device monitor         # serial log at 115200
 
 The first build downloads the ESP32 platform (Arduino core 3.3, ESP-IDF 5.5),
 ArduinoJson and XPowersLib. The single-file image is written to
-`.pio/build/laltern/firmware.factory.bin`.
+`.pio/build/ezread/firmware.factory.bin`.
 
 Host tests for book import and page layout (needs g++ and zlib):
 
@@ -151,7 +153,8 @@ Three short sample books are in `test/host/samples/`. The tests write the
 converted text and pictures of each page (`.pbm`) into
 `build-host/`. The fonts are generated with `python3 tools/make_fonts.py`
 (needs Pillow and the DejaVu fonts); the generated headers are already in
-`src/fonts/`.
+`src/fonts/`. The logo in `src/logo.h` is made from `assets/ezread-logo.png`
+with `python3 tools/make_logo.py`.
 
 ## Source layout
 
@@ -159,7 +162,7 @@ converted text and pictures of each page (`.pbm`) into
 |---|---|
 | `src/main.cpp` | Screens, buttons and the main loop |
 | `src/reader.cpp` | Open book: pages, chapters, bookmarks, saving the place |
-| `src/convert.cpp` | EPUB and TXT import into Laltern's simple text form |
+| `src/convert.cpp` | EPUB and TXT import into EZREAD's simple text form |
 | `src/layout.cpp` | Justified page layout (one function measures and draws) |
 | `src/library.cpp` | Finding books on the card, saved state per book |
 | `src/portal.cpp`, `src/portal_page.h` | Wi-Fi portal and its web page |
@@ -188,10 +191,10 @@ but was written without the board connected:
 
 If the screen stays blank, try lowering the SPI speed in `src/epd.cpp`.
 
-If Laltern ever restarts by itself, it says so on the next start. Plugging in
+If EZREAD ever restarts by itself, it says so on the next start. Plugging in
 USB and opening the serial monitor at 115200 shows the reason.
 
 ## Credits
 
-See `THIRD_PARTY.md` for the panel driver sequences, fonts and libraries Laltern
+See `THIRD_PARTY.md` for the panel driver sequences, fonts and libraries EZREAD
 builds on, and their licences.

@@ -1,19 +1,19 @@
 // The book library on the SD card, reading state, and per-book caches.
 //
 // Books live in /books (any depth up to 3 folders) and in the card's top
-// folder. Laltern keeps its own files in /.laltern:
-//   /.laltern/cache/<key>.txt   converted text
-//   /.laltern/cache/<key>.toc   chapters
-//   /.laltern/cache/<key>.p<n>  page index for text size n
-//   /.laltern/state/<key>.json  title, author, place, bookmarks
+// folder. EZREAD keeps its own files in /.ezread:
+//   /.ezread/cache/<key>.txt   converted text
+//   /.ezread/cache/<key>.toc   chapters
+//   /.ezread/cache/<key>.p<n>  page index for text size n
+//   /.ezread/state/<key>.json  title, author, place, bookmarks
 #pragma once
 #include <Arduino.h>
 #include <vector>
 
 #define BOOKS_DIR "/books"
-#define LALTERN_DIR "/.laltern"
-#define CACHE_DIR "/.laltern/cache"
-#define STATE_DIR "/.laltern/state"
+#define EZREAD_DIR "/.ezread"
+#define CACHE_DIR "/.ezread/cache"
+#define STATE_DIR "/.ezread/state"
 
 struct Bookmark {
   uint32_t offset;
@@ -61,7 +61,7 @@ String bookPagesPath(const Book& b, int variant);
 
 bool bookLoadState(Book& b);
 bool bookSaveState(const Book& b);
-// Removes a book file and everything Laltern stored about it.
+// Removes a book file and everything EZREAD stored about it.
 bool bookDelete(const String& path);
 
 bool loadChapters(const Book& b, std::vector<Chapter>& out);

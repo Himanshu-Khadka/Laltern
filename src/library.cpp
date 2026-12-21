@@ -24,11 +24,12 @@ bool sdBegin() {
     return false;
   }
   if (!SD_MMC.exists(BOOKS_DIR)) SD_MMC.mkdir(BOOKS_DIR);
-  // Earlier test builds kept their files in /.linden or /.recto; keep places
-  // and bookmarks.
-  if (!SD_MMC.exists(LALTERN_DIR) && SD_MMC.exists("/.linden")) SD_MMC.rename("/.linden", LALTERN_DIR);
-  if (!SD_MMC.exists(LALTERN_DIR) && SD_MMC.exists("/.recto")) SD_MMC.rename("/.recto", LALTERN_DIR);
-  if (!SD_MMC.exists(LALTERN_DIR)) SD_MMC.mkdir(LALTERN_DIR);
+  // Earlier versions kept their files in /.laltern, /.linden or /.recto; keep
+  // places and bookmarks.
+  if (!SD_MMC.exists(EZREAD_DIR) && SD_MMC.exists("/.laltern")) SD_MMC.rename("/.laltern", EZREAD_DIR);
+  if (!SD_MMC.exists(EZREAD_DIR) && SD_MMC.exists("/.linden")) SD_MMC.rename("/.linden", EZREAD_DIR);
+  if (!SD_MMC.exists(EZREAD_DIR) && SD_MMC.exists("/.recto")) SD_MMC.rename("/.recto", EZREAD_DIR);
+  if (!SD_MMC.exists(EZREAD_DIR)) SD_MMC.mkdir(EZREAD_DIR);
   if (!SD_MMC.exists(CACHE_DIR)) SD_MMC.mkdir(CACHE_DIR);
   if (!SD_MMC.exists(STATE_DIR)) SD_MMC.mkdir(STATE_DIR);
   return true;
