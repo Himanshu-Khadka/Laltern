@@ -14,10 +14,8 @@ books from a phone or laptop over Wi-Fi.
 
 ## Flash the ready-made firmware
 
-The `firmware/` folder has `Laltern-1.2.0-factory.bin`, one file that holds
+The `firmware/` folder has `EZREAD-1.2.0-factory.bin`, one file that holds
 everything (boot loader, partition table and app). It goes at address `0x0`.
-These ready-made files were built before the rename and still show the old name,
-Laltern. Build from source to get EZREAD.
 
 1. Connect the board to your computer with a USB data cable.
 2. If the board is not found, unplug it, hold **BOOT** while plugging the
@@ -25,18 +23,18 @@ Laltern. Build from source to get EZREAD.
 3. Flash it, either way:
    - **In a browser** (Chrome or Edge): open
      <https://espressif.github.io/esptool-js/>, click Connect, pick the board's
-     port, add `Laltern-1.2.0-factory.bin` at address `0x0`, click Program.
+     port, add `EZREAD-1.2.0-factory.bin` at address `0x0`, click Program.
    - **With esptool** (`pip install esptool`):
 
      ```
-     esptool --chip esp32s3 --baud 921600 write-flash 0x0 firmware/Laltern-1.2.0-factory.bin
+     esptool --chip esp32s3 --baud 921600 write-flash 0x0 firmware/EZREAD-1.2.0-factory.bin
      ```
 
      Older esptool versions spell it `esptool.py ... write_flash`.
 4. Unplug the board and plug it back in.
 
 To flash the parts separately instead: `bootloader.bin` at `0x0`,
-`partitions.bin` at `0x8000`, `Laltern-1.2.0-app.bin` at `0x10000`.
+`partitions.bin` at `0x8000`, `EZREAD-1.2.0-app.bin` at `0x10000`.
 
 ## Prepare the memory card
 
