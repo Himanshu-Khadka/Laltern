@@ -18,7 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      # Not actions/checkout: this repository uses SHA-256 commit ids, which it can't fetch.
+      - name: Get the code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git checkout --quiet "$GITHUB_SHA"
 
       - name: Install PlatformIO
         run: |
@@ -46,6 +52,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=$(python3 tools/release.py tag)
-          git log -1 --format=%B > release/notes.txt
+          # What changed: the messages of all commits since the last release.
+          LAST=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -n "$LAST" ]; then git log --reverse --format=%B "$LAST"..HEAD; else git log -1 --format=%B; fi > release/notes.txt
           gh release create "$TAG" release/EZREAD-app.bin release/EZREAD-usb.bin release/EZREAD-factory.bin release/version.json \
             --target "$GITHUB_SHA" --title "EZREAD ${TAG#v}" --notes-file release/notes.txt --latest

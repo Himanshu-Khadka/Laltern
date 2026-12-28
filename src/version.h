@@ -4,4 +4,4 @@
 #pragma once
 
 #define EZREAD_VERSION "1.3.0"
-#define EZREAD_REPO "Himanshu-Khadka/laltern"
+#define EZREAD_REPO "Himanshu-Khadka/Laltern"

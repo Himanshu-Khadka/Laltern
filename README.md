@@ -17,7 +17,7 @@ news briefing.
 
 You need the cable once. After that EZREAD updates over Wi-Fi.
 
-The files are on the [Releases](https://github.com/Himanshu-Khadka/laltern/releases/latest)
+The files are on the [Releases](https://github.com/Himanshu-Khadka/Laltern/releases/latest)
 page:
 
 | File | Address | Use it when |
