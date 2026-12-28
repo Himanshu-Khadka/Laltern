@@ -72,7 +72,7 @@ void powerNap(uint32_t maxMs) {
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
 }
 
-void powerDeepSleep() {
+void powerDeepSleep(uint32_t wakeAfterSeconds) {
   WiFi.mode(WIFI_OFF);
   sdEnd();
   epdSleep();
@@ -88,6 +88,7 @@ void powerDeepSleep() {
   }
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
   esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  if (wakeAfterSeconds) esp_sleep_enable_timer_wakeup((uint64_t)wakeAfterSeconds * 1000000ULL);
   Serial.flush();
   esp_deep_sleep_start();
 }
@@ -104,3 +105,5 @@ void powerOff() {
 }
 
 bool wokeByButton() { return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1; }
+bool wokeByDownButton() { return wokeByButton() && (esp_sleep_get_ext1_wakeup_status() & (1ULL << PIN_BTN_DOWN)); }
+bool wokeByTimer() { return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER; }

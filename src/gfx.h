@@ -47,4 +47,6 @@ struct Bitmap {
 void gfxBitmapCentre(const Bitmap& b, int cx, int y);
 
 void gfxBattery(int x, int y, int percent, bool charging);
+// Wi-Fi mark, 24 x 18, y is the top edge. bars: 1 to 3 arcs filled in.
+void gfxWifi(int x, int y, int bars);
 void gfxQr(const char* text, int x, int y, int scale);

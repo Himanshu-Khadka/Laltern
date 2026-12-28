@@ -232,6 +232,19 @@ void gfxBattery(int x, int y, int percent, bool charging) {
   }
 }
 
+void gfxWifi(int x, int y, int bars) {
+  // Rings around the point at the bottom middle, cut to a quarter circle.
+  const int cx = x + 12, cy = y + 16;
+  for (int dy = -17; dy <= 1; dy++) {
+    for (int dx = -12; dx <= 12; dx++) {
+      const int r2 = dx * dx + dy * dy;
+      if (r2 <= 5) { gfxPixel(cx + dx, cy + dy, BLACK); continue; }
+      if (-dy < abs(dx)) continue;
+      if ((bars >= 2 && r2 >= 36 && r2 <= 72) || (bars >= 3 && r2 >= 132 && r2 <= 196)) gfxPixel(cx + dx, cy + dy, BLACK);
+    }
+  }
+}
+
 static int qrX, qrY, qrScale;
 static void qrDraw(esp_qrcode_handle_t q) {
   int n = esp_qrcode_get_size(q);

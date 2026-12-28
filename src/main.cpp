@@ -7,28 +7,37 @@
 //             goes down); centre opens the book menu; hold centre
 //             adds or removes a bookmark; BOOT goes to the library;
 //             hold BOOT sleeps.
+//   News      up/down turn pages and go to older briefings, centre looks for
+//             new ones, BOOT goes back.
 //   Menus     up/down move, centre chooses, BOOT goes back.
+//
+// Asleep, EZREAD wakes by itself once a day to fetch news and look for a new
+// version (see dailyWork), and goes back to sleep.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_system.h>
 #include <vector>
 #include "board.h"
+#include "briefing_view.h"
 #include "fonts.h"
 #include "gfx.h"
 #include "input.h"
 #include "layout.h"
 #include "library.h"
 #include "logo.h"
+#include "net.h"
+#include "news.h"
 #include "portal.h"
 #include "power.h"
 #include "reader.h"
 #include "settings.h"
 #include "ui.h"
+#include "update.h"
 
 // Book import and page measuring use more stack than Arduino's default 8 KB.
 SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 
-enum Screen { LIBRARY, READER, BOOK_MENU, CONTENTS, BOOKMARKS, SETTINGS, PORTAL, ABOUT, NOTICE };
+enum Screen { LIBRARY, READER, BOOK_MENU, CONTENTS, BOOKMARKS, SETTINGS, PORTAL, ABOUT, NOTICE, NEWS, UPDATE };
 
 static Screen screen = LIBRARY;
 static Screen settingsBack = LIBRARY;  // where BOOT goes from Settings
@@ -40,6 +49,11 @@ static uint32_t lastInput = 0;
 static uint32_t lastBatteryCheck = 0;
 static int lastBattery = -2;
 static int pageTurns = 0;
+static int newsIdx = 0, newsPage = 0;
+static BriefingView newsView;
+RTC_DATA_ATTR static bool newsUnread = false;  // kept through deep sleep
+static Release found;             // a newer version, ready to install
+static bool haveFound = false;
 static int shownScreen = -1;  // the screen on the glass, to refresh fully on changes
 
 static const int kSleepChoices[] = {2, 5, 10, 20, 30, 60, 0};
@@ -68,10 +82,28 @@ static void showNotice(const String& title, const String& body, Screen back) {
   screen = NOTICE;
 }
 
+// The library starts with a row for the news once there is any. libSel counts
+// that row, so book i is on row i + newsRows().
+static int newsRows() { return newsOn() || newsCount() > 0 ? 1 : 0; }
+
 static void rescan() {
   if (!sdReady()) sdBegin();
   libraryScan(books);
-  if (libSel >= (int)books.size()) libSel = books.empty() ? 0 : (int)books.size() - 1;
+  const int rows = (int)books.size() + newsRows();
+  if (libSel >= rows) libSel = rows ? rows - 1 : 0;
+}
+
+static bool anyButton() { return inputAnyDown(); }
+static bool bootButton() { return digitalRead(PIN_BTN_BOOT) == LOW; }
+
+static const char* notKept() { return sdReady() ? "The card is full: this one is not kept" : "No memory card: this one is not kept"; }
+
+// "tomorrow at 7:00 AM"
+static String nextNews() {
+  const time_t now = time(nullptr);
+  if (!clockKnown(now)) return "";
+  const time_t at = nextTimeAt(settings.newsMinute, now);
+  return String(dayText(at, now) == "Today" ? "today" : "tomorrow") + " at " + clockText(at).c_str();
 }
 
 static int findBook(const String& key) {
@@ -90,7 +122,7 @@ static void drawLibrary() {
               "Centre: check again   BOOT: settings   Hold BOOT: sleep");
     return;
   }
-  if (books.empty()) {
+  if (books.empty() && !newsRows()) {
     uiMessage(EZREAD_NAME,
               "No books yet.\n\nTo add some, open Settings and choose \"Send books over Wi-Fi\", or copy "
               "EPUB or TXT files into the \"books\" folder on the memory card.",
@@ -98,6 +130,21 @@ static void drawLibrary() {
     return;
   }
   std::vector<ListRow> rows;
+  if (newsRows()) {
+    ListRow r;
+    Briefing b;
+    if (newsGet(0, b)) {
+      r.text = b.title.c_str();
+      r.detail = "News";
+      if (clockKnown(b.at)) r.detail += String("  \xC2\xB7  ") + dayText(b.at, time(nullptr)).c_str() + ", " + clockText(b.at).c_str();
+      if (newsUnread) r.detail += "  \xC2\xB7  new";
+    } else {
+      r.text = "News";
+      const String next = nextNews();
+      r.detail = next.length() ? "The first briefing comes " + next : String("Waiting for the first briefing");
+    }
+    rows.push_back(r);
+  }
   for (const Book& b : books) {
     ListRow r;
     r.text = b.title;
@@ -177,12 +224,15 @@ static void drawBookmarks() {
   uiList("Bookmarks", rows, listSel, "Centre: go there   Hold centre: remove   BOOT: back");
 }
 
-enum SettingItem { S_WIFI, S_SIZE, S_ORIENT, S_RMODE, S_REFRESH, S_SLEEP, S_RESCAN, S_SLEEPNOW, S_OFF, S_ABOUT };
+enum SettingItem { S_WIFI, S_NEWS, S_UPDATE, S_AUTOUPD, S_SIZE, S_ORIENT, S_RMODE, S_REFRESH, S_SLEEP, S_RESCAN, S_SLEEPNOW, S_OFF, S_ABOUT };
 
 static std::vector<SettingItem> settingItems() {
   std::vector<SettingItem> v = {S_WIFI, S_SIZE, S_ORIENT, S_RMODE};
   if (settings.refreshMode == 0) v.push_back(S_REFRESH);
   v.push_back(S_SLEEP);
+  v.push_back(S_NEWS);
+  v.push_back(S_UPDATE);
+  v.push_back(S_AUTOUPD);
   v.push_back(S_RESCAN);
   v.push_back(S_SLEEPNOW);
   if (powerHasPmu()) v.push_back(S_OFF);
@@ -196,6 +246,9 @@ static void drawSettings() {
     ListRow r;
     switch (it) {
       case S_WIFI: r.text = "Send books over Wi-Fi"; break;
+      case S_NEWS: r.text = "News"; r.value = newsOn() ? clockText(settings.newsMinute).c_str() : "Off"; break;
+      case S_UPDATE: r.text = "Firmware update"; r.value = EZREAD_VERSION; break;
+      case S_AUTOUPD: r.text = "Update by itself"; r.value = settings.autoUpdate ? "On" : "Off"; break;
       case S_SIZE: r.text = "Text size"; r.value = pageStyleName(settings.textSize); break;
       case S_ORIENT: r.text = "Screen"; r.value = orientLabel(settings.orientation); break;
       case S_RMODE: r.text = "Page refresh"; r.value = settings.refreshMode ? "Full" : "Partial"; break;
@@ -292,6 +345,55 @@ static void drawAbout() {
   uiFooter("BOOT: back");
 }
 
+static bool loadNews(int idx) {
+  Briefing b;
+  if (!newsGet(idx, b)) return false;
+  newsIdx = idx;
+  newsPage = 0;
+  newsView = briefingLayout(b, time(nullptr), settings.textSize, uiBriefingBottom());
+  return true;
+}
+
+static String newsPageLabel() {
+  return newsView.pages.size() > 1 ? String(newsPage + 1) + " / " + String(newsView.pages.size()) : String("");
+}
+
+static void drawNews() {
+  if (newsView.pages.empty()) {
+    const String next = nextNews();
+    uiMessage("News",
+              !newsOn() ? "News is off.\n\nTo set it up, open Settings, choose \"Send books over Wi-Fi\", and open the page "
+                          "on your phone. Save your home Wi-Fi there and choose where the news comes from."
+                        : ("No briefing yet.\n\nEZREAD looks for one " + (next.length() ? next : String("once a day")) +
+                           ". Press centre to look now.").c_str(),
+              newsOn() ? "Centre: look now   BOOT: back" : "BOOT: back");
+    return;
+  }
+  const String pg = newsPageLabel();
+  const String hint = String(newsNotSaved() && newsIdx == 0 ? notKept() : "Up / down: turn") + "   Centre: look for news   BOOT: back";
+  uiBriefing(newsView, newsPage, hint.c_str(), pg.length() ? pg.c_str() : nullptr);
+  if (newsIdx == 0) newsUnread = false;
+}
+
+static void drawUpdate() {
+  String body = "This is version " EZREAD_VERSION ".\n\n";
+  const char* hint = "Centre: look for a new version   BOOT: back";
+  if (haveFound) {
+    body = "Version " + String(found.version.c_str()) + " is ready. This is " EZREAD_VERSION ".\n\n"
+           "It takes about a minute. EZREAD restarts by itself. Your books, places and settings stay.";
+    hint = "Centre: install it   BOOT: back";
+  } else {
+    if (updateNote().length()) body += updateNote() + "\n\n";
+    if (settings.homeSsid.isEmpty())
+      body += "Updates come over your home Wi-Fi. Save it first: open Settings, choose \"Send books over Wi-Fi\", and open the page on your phone.";
+    else if (settings.autoUpdate)
+      body += "EZREAD looks for a new version about once a day and installs it while it sleeps.";
+    else
+      body += "EZREAD does not update by itself. You can change that in Settings.";
+  }
+  uiMessage("Firmware update", body.c_str(), hint);
+}
+
 static void drawNotice() { uiMessage(noticeTitle.c_str(), noticeBody.c_str(), "Any button: continue"); }
 
 static void draw(Refresh mode = REFRESH_AUTO) {
@@ -302,6 +404,8 @@ static void draw(Refresh mode = REFRESH_AUTO) {
   switch (screen) {
     case LIBRARY: drawLibrary(); break;
     case READER: readerShow(mode); return;
+    case NEWS: drawNews(); break;
+    case UPDATE: drawUpdate(); break;
     case BOOK_MENU: drawBookMenu(); break;
     case CONTENTS: drawContents(); break;
     case BOOKMARKS: drawBookmarks(); break;
@@ -336,10 +440,14 @@ static void leaveReader() {
     settingsSave();
     rescan();
     int i = findBook(key);
-    if (i >= 0) libSel = i;
+    if (i >= 0) libSel = i + newsRows();
   }
   screen = LIBRARY;
 }
+
+// Sleeps until a button, or until the next news or update. The screen keeps
+// what it shows.
+static void sleepAgain() { powerDeepSleep(secondsToWake(wakePlan(), time(nullptr))); }
 
 static void goToSleep(const char* reason = nullptr) {
   String line;
@@ -354,18 +462,133 @@ static void goToSleep(const char* reason = nullptr) {
   } else {
     settings.lastKey = "";
   }
+  settings.newsOnGlass = false;
   settingsSave();
   portalStop();
+  listenStop();
   uiSleepScreen(line.c_str());
   inputWaitRelease();
-  powerDeepSleep();
+  if (reason) powerDeepSleep();  // the battery is empty: nothing but a button wakes it
+  sleepAgain();
+}
+
+// ------------------------------------------------------- news and updates
+
+static void openNews() {
+  newsView.pages.clear();
+  loadNews(0);
+  screen = NEWS;
+}
+
+// Leaves the briefing on the glass for the owner to find.
+static void showNewsAsleep() {
+  if (!loadNews(0)) return;
+  String left = "Next briefing " + nextNews() + "   Asleep. Down: " + (newsView.pages.size() > 1 ? "read on" : "open") + ", centre: books";
+  if (newsNotSaved()) left = String(notKept()) + "   Asleep. Centre: books";
+  const String pg = newsPageLabel();
+  uiBriefing(newsView, 0, left.c_str(), pg.length() ? pg.c_str() : nullptr);
+  uiPresent(REFRESH_FULL);
+  settings.newsOnGlass = true;
+  settingsSave();
+}
+
+// The once-a-day work: fetch news, look for a new version, install it.
+// Any button stops it, and then it returns true. An update that was
+// downloaded restarts EZREAD, so that never returns.
+static bool dailyWork(bool asleep) {
+  const int battery = batteryPercent();
+  if (battery >= 0 && battery < 10 && !onUsbPower()) return false;
+  const time_t now = time(nullptr);
+  String why;
+  int count = 0;
+  const bool look = updateDue(wakePlan(), now);
+  if (newsDue(wakePlan(), now)) {
+    newsFetch(count, why, anyButton);
+    if (count > 0) {
+      newsUnread = true;
+      if (asleep) showNewsAsleep();
+    }
+  }
+  if (look && !anyButton()) {
+    Release r;
+    bool newer = false;
+    if (updateCheck(r, newer, why, anyButton)) {
+      if (newer && updateByItself(r, updateState())) {
+        if (readerIsOpen()) {
+          readerSave(true);
+          settings.lastKey = readerBook().key;
+          settingsSave();
+        }
+        updateInstall(r, asleep ? AFTER_SLEEP : AFTER_STAY, why, anyButton, nullptr);
+        Serial.printf("[update] %s\n", why.c_str());
+      }
+    } else {
+      Serial.printf("[update] %s\n", why.c_str());
+      settings.updateCheckedAt = (uint32_t)time(nullptr);  // tomorrow again
+      settingsSave();
+    }
+  }
+  if (!listenActive()) netDown();
+  return anyButton();
+}
+
+static void lookForNews() {
+  uiMessage("News", "Looking for news…", "BOOT: stop");
+  uiPresent(REFRESH_PARTIAL);
+  int count;
+  String why;
+  const bool ok = newsFetch(count, why, bootButton);
+  if (!listenActive()) netDown();
+  inputWaitRelease();
+  shownScreen = -1;
+  if (count > 0) {
+    openNews();
+  } else {
+    showNotice(ok ? "Nothing new" : "No news", ok ? String("There is no new briefing yet.") : "It did not work: " + why + ".", NEWS);
+  }
+}
+
+static void lookForUpdate() {
+  uiMessage("Firmware update", "Asking GitHub for the newest version…", "BOOT: stop");
+  uiPresent(REFRESH_PARTIAL);
+  String why;
+  haveFound = false;
+  bool newer = false;
+  const bool ok = updateCheck(found, newer, why, bootButton);
+  if (!listenActive()) netDown();
+  inputWaitRelease();
+  shownScreen = -1;
+  if (ok && newer) haveFound = true;
+  else showNotice("Firmware update", ok ? String("You have the newest version, " EZREAD_VERSION ".") : "It did not work: " + why + ".", UPDATE);
+}
+
+static void installUpdate() {
+  haveFound = false;
+  String why;
+  if (!updatePowerOk(batteryPercent(), onUsbPower(), 20)) {
+    why = "the battery is too low, plug in the charger first";
+  } else {
+    listenStop();
+    const String what = "Getting version " + String(found.version.c_str()) + ". Please leave EZREAD on.";
+    uiProgress("Firmware update", what.c_str(), 0);
+    uiPresent(REFRESH_FULL);
+    updateInstall(found, AFTER_SHOW, why, nullptr, [&](int percent) {
+      uiProgress("Firmware update", what.c_str(), percent);
+      uiPresent(REFRESH_PARTIAL);
+    });
+    netDown();  // still here: it did not work
+  }
+  shownScreen = -1;
+  showNotice("Not updated", "EZREAD stays on " EZREAD_VERSION ": " + why + ".", UPDATE);
 }
 
 static void switchOff() {
   if (readerIsOpen()) readerSave(true);
   settings.lastKey = "";
+  settings.newsOnGlass = false;
   settingsSave();
   portalStop();
+  listenStop();
   uiOffScreen();
   inputWaitRelease();
   powerOff();
@@ -389,6 +612,10 @@ static void cycleSetting(SettingItem it) {
       shownScreen = -1;  // everything moves: redraw in full
       break;
     }
+    case S_AUTOUPD:
+      settings.autoUpdate = !settings.autoUpdate;
+      settingsSave();
+      break;
     case S_RMODE:
       settings.refreshMode = settings.refreshMode ? 0 : 1;
       settingsSave();
@@ -458,10 +685,13 @@ static void handle(InputEvent e) {
         else return;
         break;
       }
-      if (listNav(e, libSel, books.size(), true)) break;
-      if (e.button == BTN_PRESS && e.press == PRESS_SHORT && !books.empty()) {
-        openBook(libSel);
-        return;
+      if (listNav(e, libSel, (int)books.size() + newsRows(), true)) break;
+      if (e.button == BTN_PRESS && e.press == PRESS_SHORT) {
+        if (libSel >= newsRows()) {
+          openBook(libSel - newsRows());
+          return;
+        }
+        if (newsRows()) { openNews(); break; }
       }
       return;
     }
@@ -560,6 +790,8 @@ static void handle(InputEvent e) {
             showNotice("Wi-Fi did not start", "EZREAD could not start its Wi-Fi network. Try again in a moment.", SETTINGS);
           }
           break;
+        case S_NEWS: openNews(); break;
+        case S_UPDATE: haveFound = false; screen = UPDATE; break;
         case S_RESCAN:
           rescan();
           showNotice("Library updated",
@@ -582,7 +814,7 @@ static void handle(InputEvent e) {
         // Newly received books are unread, so they sort by title; show the
         // first one that is new.
         for (size_t i = 0; got > 0 && i < books.size(); i++)
-          if (books[i].seq == 0) { libSel = (int)i; break; }
+          if (books[i].seq == 0) { libSel = (int)i + newsRows(); break; }
         break;
       }
       return;
@@ -590,6 +822,33 @@ static void handle(InputEvent e) {
     case ABOUT:
       if (e.button == BTN_BOOT && e.press == PRESS_SHORT) { screen = SETTINGS; break; }
       return;
+    case NEWS:
+      if (e.press != PRESS_SHORT) return;
+      if (e.button == BTN_BOOT) {
+        newsView.pages.clear();
+        const int i = !readerIsOpen() && settings.lastKey.length() ? findBook(settings.lastKey) : -1;
+        if (readerIsOpen()) { screen = BOOK_MENU; break; }
+        if (i >= 0) { openBook(i); return; }  // EZREAD was asleep on this book
+        screen = LIBRARY;
+      } else if (e.button == BTN_PRESS) {
+        if (!newsOn()) return;
+        lookForNews();
+      } else if (e.button == BTN_DOWN) {
+        if (newsPage + 1 < (int)newsView.pages.size()) newsPage++;
+        else if (!newsView.pages.size() || !loadNews(newsIdx + 1)) return;
+      } else {
+        if (newsPage > 0) newsPage--;
+        else if (newsIdx > 0 && loadNews(newsIdx - 1)) newsPage = (int)newsView.pages.size() - 1;
+        else return;
+      }
+      break;
+    case UPDATE:
+      if (e.press != PRESS_SHORT) return;
+      if (e.button == BTN_BOOT) { haveFound = false; screen = SETTINGS; }
+      else if (e.button == BTN_PRESS && haveFound) installUpdate();
+      else if (e.button == BTN_PRESS) lookForUpdate();
+      else return;
+      break;
     case NOTICE:
       if (e.press != PRESS_SHORT) return;
       screen = noticeBack;
@@ -602,6 +861,7 @@ static void handle(InputEvent e) {
 
 void setup() {
   Serial.begin(115200);
+  updateBegin();
   WiFi.mode(WIFI_OFF);
   settingsLoad();
   gfxSetRotation(settings.orientation);
@@ -609,15 +869,40 @@ void setup() {
   powerBegin();
   if (!uiBegin()) {
     Serial.println("[ezread] not enough memory for the display");
+    updateFinishTrial(false, false);
     while (true) delay(1000);
   }
   sdBegin();
+  updateFinishTrial(true, sdReady());
+  bool resume = wokeByButton();
+  if (updateJustInstalled() || updateUndone()) {
+    // The update came at night: nobody is looking, so sleep on.
+    if (updateAfter() == AFTER_SLEEP && !inputAnyDown()) sleepAgain();
+    if (updateAfter() != AFTER_SHOW) resume = true;
+  } else if (wokeByTimer()) {
+    if (!dailyWork(true)) sleepAgain();
+    resume = true;  // a button was pressed meanwhile
+  }
   rescan();
+  if (settings.newsOnGlass) {
+    // Down opens the briefing that was on the sleep screen, any other button
+    // goes on as usual.
+    const bool open = wokeByDownButton();
+    settings.newsOnGlass = false;
+    settingsSave();
+    newsUnread = false;
+    if (open) {
+      openNews();
+      draw(REFRESH_FULL);
+      lastInput = millis();
+      return;
+    }
+  }
   // Woken from sleep while reading: go straight back to the page.
-  if (wokeByButton() && settings.lastKey.length()) {
+  if (resume && settings.lastKey.length()) {
     int i = findBook(settings.lastKey);
     if (i >= 0) {
-      libSel = i;
+      libSel = i + newsRows();
       openBook(i);
       lastInput = millis();
       return;
@@ -632,9 +917,38 @@ void setup() {
                "If it happens again with the same book, try copying that book to the card again.",
                LIBRARY);
   }
+  if ((updateJustInstalled() || updateUndone()) && updateAfter() == AFTER_SHOW)
+    showNotice(updateUndone() ? "The update did not work" : "EZREAD is up to date", updateNote(), LIBRARY);
   draw(REFRESH_FULL);
   lastInput = millis();
 }
+
+// On the charger EZREAD can stay on the home network and take news that apps
+// send straight to it.
+static void mindListening(uint32_t idle) {
+  static uint32_t looked = 0, tried = 0, lostAt = 0;
+  const uint32_t now = millis();
+  if (portalActive() || now - looked < 2000) return;
+  looked = now;
+  const bool want = settings.newsListen && settings.homeSsid.length() && onUsbPower();
+  if (listenActive()) {
+    if (netIsUp()) lostAt = 0;
+    else if (!lostAt) lostAt = now;
+    if (!want || (lostAt && now - lostAt > 60000)) {
+      listenStop();
+      lostAt = 0;
+      lastInput = now;  // off the charger: sleep after the usual time, not at once
+    }
+    return;
+  }
+  // Joining takes a few seconds, so only when nobody is pressing buttons.
+  if (!want || idle < 5000 || (tried && now - tried < 60000)) return;
+  tried = now;
+  String why;
+  if (netUp(15000, why, anyButton) && !listenStart()) netDown();
+}
+
+static bool newsMayShow() { return screen == LIBRARY || screen == NEWS; }  // never over a book
 
 void loop() {
   InputEvent e = inputPoll();
@@ -645,15 +959,35 @@ void loop() {
   // Save the place a few seconds after the last page turn.
   if (screen == READER && millis() - lastInput > 4000) readerSave();
 
-  if (portalActive()) {
+  mindListening(millis() - lastInput);
+  if (portalActive() || listenActive()) {
     portalLoop();
+    const bool news = portalTakeNews();
+    if (news) newsUnread = true;
     if (portalTakeChange() && screen == PORTAL) draw(REFRESH_PARTIAL);
+    else if (news && newsMayShow()) {
+      openNews();
+      draw(REFRESH_FULL);
+    }
+  }
+
+  // A reader that never sleeps does the daily work when it lies unused.
+  static uint32_t lastDaily = 0;
+  if ((settings.sleepMinutes == 0 || listenActive()) && !portalActive() && millis() - lastInput > 600000UL &&
+      (!lastDaily || millis() - lastDaily > 1800000UL)) {
+    lastDaily = millis();
+    const bool had = newsUnread;
+    dailyWork(false);
+    if (newsUnread && !had && newsMayShow()) {
+      openNews();
+      draw(REFRESH_FULL);
+    }
   }
 
   const uint32_t now = millis();
   uint32_t idleFrom = lastInput;
   if (portalActive() && portalLastActivity() > idleFrom) idleFrom = portalLastActivity();
-  if (settings.sleepMinutes > 0 && now - idleFrom > (uint32_t)settings.sleepMinutes * 60000UL) {
+  if (settings.sleepMinutes > 0 && !listenActive() && now - idleFrom > (uint32_t)settings.sleepMinutes * 60000UL) {
     goToSleep();
     return;
   }
@@ -669,6 +1003,6 @@ void loop() {
   }
 
   // Between presses on battery, rest the chip in light sleep.
-  if (!portalActive() && !inputAnyDown() && now - lastInput > 1500) powerNap(10000);
+  if (!portalActive() && !listenActive() && !inputAnyDown() && now - lastInput > 1500) powerNap(10000);
   else delay(5);
 }

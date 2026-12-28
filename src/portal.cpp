@@ -7,12 +7,18 @@
 #include <ArduinoJson.h>
 #include "board.h"
 #include "library.h"
+#include "news.h"
+#include "schedule.h"
 #include "settings.h"
+#include <sys/time.h>
 #include "portal_page.h"
 
 static WebServer* server = nullptr;
 static DNSServer* dns = nullptr;
-static bool active = false;
+static bool active = false;     // the whole portal
+static bool listening = false;  // only the news address
+static bool newsIn = false;
+static int wrongCodes = 0;
 static String apName;
 static int received = 0;
 static String lastEvent;
@@ -33,7 +39,12 @@ static bool viaOwnNetwork() { return server->client().localIP() == WiFi.softAPIP
 
 static bool allowed() {
   if (viaOwnNetwork()) return true;
-  return server->authenticate("ezread", settings.accessCode.c_str());
+  // Four digits are quickly guessed by a program, so stop answering after a
+  // few wrong ones until the portal is opened again.
+  if (wrongCodes >= 20) return false;
+  if (server->authenticate("ezread", settings.accessCode.c_str())) return true;
+  if (server->hasHeader("Authorization")) wrongCodes++;
+  return false;
 }
 
 static bool guard() {
@@ -227,6 +238,112 @@ static void handleWifi() {
   changed = true;
 }
 
+// ---------------------------------------------------------------- news
+
+static bool newsGuard() {
+  if (keyMatches(bearerKey(server->header("Authorization").c_str()), settings.newsKey.c_str())) return true;
+  delay(200);
+  sendError(401, "Send the news key as: Authorization: Bearer <key>");
+  return false;
+}
+
+static void handleNewsPost() {
+  touch();
+  if (!newsGuard()) return;
+  Briefing b;
+  std::string why;
+  if (!briefingParse(server->arg("plain").c_str(), b, why)) return sendError(400, why.c_str());
+  b.at = 0;  // the reader's own clock counts
+  newsAccept(b);
+  newsIn = true;
+  settings.newsAt = (uint32_t)time(nullptr);
+  settingsSave();
+  lastEvent = "Received news: " + String(b.title.c_str());
+  changed = true;
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["saved"] = !newsNotSaved();
+  sendJson(200, doc);
+}
+
+static void handleNewsGet() {
+  if (!newsGuard()) return;
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["name"] = EZREAD_NAME;
+  doc["version"] = EZREAD_VERSION;
+  doc["briefings"] = newsCount();
+  sendJson(200, doc);
+}
+
+static void addNewsRoutes() {
+  server->on("/api/news", HTTP_POST, handleNewsPost);
+  server->on("/api/news", HTTP_GET, handleNewsGet);
+}
+
+// The page sends the phone's time and time zone, so nobody has to set them.
+static void handleClock() {
+  if (!guard()) return;
+  const time_t now = strtoul(server->arg("now").c_str(), nullptr, 10);
+  const String tz = server->arg("tz");
+  if (!clockKnown(now) || !timeZoneOk(tz.c_str())) return sendError(400, "Not a time");
+  struct timeval tv = {now, 0};
+  settimeofday(&tv, nullptr);
+  if (tz != settings.timeZone) {
+    settings.timeZone = tz;
+    settingsSave();
+  }
+  settingsApplyTimeZone();
+  server->send(204);
+}
+
+static void sendSetup() {
+  JsonDocument doc;
+  doc["source"] = settings.newsSource;
+  doc["minute"] = settings.newsMinute;
+  doc["mail"] = newsMailAddress();
+  doc["box"] = newsBoxUrl();
+  doc["url"] = settings.newsUrl;
+  doc["urlKey"] = settings.newsUrlKey.length() > 0;
+  doc["key"] = settings.newsKey;
+  doc["listen"] = settings.newsListen;
+  doc["autoUpdate"] = settings.autoUpdate;
+  doc["home"] = settings.homeSsid.length() > 0;
+  sendJson(200, doc);
+}
+
+static void handleSetupGet() {
+  if (guard()) sendSetup();
+}
+
+static void handleSetupPost() {
+  if (!guard()) return;
+  const int source = server->arg("source").toInt(), minute = server->arg("minute").toInt();
+  String url = server->arg("url");
+  url.trim();
+  if (source < NEWS_OFF || source > NEWS_ADDRESS || minute < 0 || minute > 1439) return sendError(400, "Not a setting");
+  if (url.length() ? !newsAddressOk(url.c_str()) : source == NEWS_ADDRESS)
+    return sendError(400, "The address must start with https:// (http:// only works inside your home network)");
+  if (server->arg("urlKey").length() > 200) return sendError(400, "The key is too long");
+  if (url != settings.newsUrl) {
+    settings.newsUrlKey = "";  // never send a key to an address it wasn't meant for
+    settings.newsPrint = 0;
+  }
+  settings.newsSource = source;
+  settings.newsMinute = minute;
+  settings.newsUrl = url;
+  if (server->arg("urlKey").length()) settings.newsUrlKey = server->arg("urlKey");
+  settings.newsListen = server->arg("listen") == "1";
+  settings.autoUpdate = server->arg("autoUpdate") == "1";
+  if (server->arg("renew") == "1") {
+    settingsNewMailbox();
+    settingsNewKey();
+    settings.newsSeen = 0;
+  }
+  settingsSave();
+  sendSetup();
+}
+
 static void handleNotFound() {
   touch();
   // Phones check a few known addresses to find sign-in pages; send them all
@@ -242,6 +359,7 @@ static void handleNotFound() {
 
 bool portalStart() {
   if (active) return true;
+  listenStop();
   uint8_t mac[6];
   WiFi.macAddress(mac);
   char name[20];
@@ -266,12 +384,17 @@ bool portalStart() {
   server->on("/upload", HTTP_POST, handleUploadDone, handleUploadChunk);
   server->on("/api/delete", HTTP_POST, handleDelete);
   server->on("/api/wifi", HTTP_POST, handleWifi);
+  server->on("/api/clock", HTTP_POST, handleClock);
+  server->on("/api/setup", HTTP_GET, handleSetupGet);
+  server->on("/api/setup", HTTP_POST, handleSetupPost);
+  addNewsRoutes();
   server->onNotFound(handleNotFound);
   server->begin();
   MDNS.begin("ezread");
   MDNS.addService("http", "tcp", 80);
   active = true;
   received = 0;
+  wrongCodes = 0;
   lastEvent = "";
   homeWasUp = false;
   touch();
@@ -297,7 +420,40 @@ void portalStop() {
 
 bool portalActive() { return active; }
 
+bool listenStart() {
+  if (listening) return true;
+  if (active || !netIsUp()) return false;
+  server = new WebServer(80);
+  addNewsRoutes();
+  server->onNotFound([] { sendError(404, "Only news can be sent here"); });
+  server->begin();
+  MDNS.begin("ezread");
+  MDNS.addService("http", "tcp", 80);
+  listening = true;
+  Serial.println("[news] listening");
+  return true;
+}
+
+void listenStop() {
+  if (!listening) return;
+  MDNS.end();
+  server->stop();
+  delete server;
+  server = nullptr;
+  listening = false;
+  netDown();
+}
+
+bool listenActive() { return listening; }
+
+bool portalTakeNews() {
+  const bool n = newsIn;
+  newsIn = false;
+  return n;
+}
+
 void portalLoop() {
+  if (listening) server->handleClient();
   if (!active) return;
   dns->processNextRequest();
   server->handleClient();

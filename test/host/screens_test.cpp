@@ -2,6 +2,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "board.h"
+#include "briefing_view.h"
+#include "schedule.h"
 #include "fonts.h"
 #include "gfx.h"
 #include "layout.h"
@@ -12,7 +14,7 @@ Settings settings;
 static const char* outDir = "/tmp";
 static int rotation = 1;
 static int shot = 0;
-static const char* names[] = {"library", "bookmenu", "settings", "progress", "sleep", "off", "reader", "message"};
+static const char* names[] = {"library", "bookmenu", "settings", "progress", "sleep", "off", "reader", "message", "news", "news_long1", "news_long2", "news_asleep"};
 
 static void save() {
   char path[256];
@@ -27,6 +29,7 @@ void epdBegin() {}
 void epdFull(const uint8_t*) { save(); }
 bool epdPartial(const uint8_t*, const uint8_t*) { save(); return true; }
 void epdSleep() {}
+int netBars() { return 3; }
 int batteryPercent() { return 76; }
 bool isCharging() { return false; }
 bool onUsbPower() { return false; }
@@ -78,6 +81,35 @@ int main(int argc, char** argv) {
   gfxFill(left, H - 5, (right - left) * 12 / 34, 3);
   uiPresent(REFRESH_FULL);
   uiMessage("EZREAD", "No books yet.\n\nTo add some, open Settings and choose \"Send books over Wi-Fi\", or copy EPUB or TXT files into the \"books\" folder on the memory card.", "BOOT: settings   Hold BOOT: sleep");
+  uiPresent(REFRESH_FULL);
+
+  setenv("TZ", "<-06>6", 1);
+  tzset();
+  const time_t now = 1798466460;
+  std::string why;
+  Briefing b;
+  briefingParse("WEATHER\n\xE2\x88\x92" "12\xC2\xB0" "C and clear this morning, light snow after 3 PM. Wear the warm boots.\n\nYOUR DAY\nTwo meetings: design review at 10:00 and a call at 2:30. "
+                "The afternoon is free after 3.\n\nREADING\nYou are 3% into Alice's Adventures in Wonderland. Chapter 2 takes about 12 minutes.\n\nREMINDER\nThe library books are due back on Friday.", b, why);
+  b.title = "Morning briefing";
+  b.at = now - 60;
+  BriefingView v = briefingLayout(b, now, 0, uiBriefingBottom());
+  uiBriefing(v, 0, "Up / down: turn   Centre: look for news   BOOT: back", nullptr);
+  uiPresent(REFRESH_FULL);
+  std::string big = "From: Grok\n";
+  for (int i = 0; i < 6; i++)
+    big += "## Story number " + std::to_string(i + 1) + "\nA longer piece of news that runs over several lines, with a Verylongwordthatdoesnotfitanywhereonasinglelineofthisreaderatall in it, and "
+           "then some more words to fill the page.\n- first point\n- second point, a bit longer than the first one\n\n";
+  briefingParse(big, b, why);
+  b.title = "A long title that needs more than one line on this screen";
+  b.at = now - 90000;
+  v = briefingLayout(b, now, 1, uiBriefingBottom());
+  char pg[16];
+  for (int i = 0; i < 2; i++) {
+    snprintf(pg, sizeof pg, "%d / %d", i + 1, (int)v.pages.size());
+    uiBriefing(v, i, "Up / down: turn   Centre: look for news   BOOT: back", pg);
+    uiPresent(REFRESH_FULL);
+  }
+  uiBriefing(v, 0, "Next briefing tomorrow at 7:00 AM   Asleep. Down: read on, centre: books", pg);
   uiPresent(REFRESH_FULL);
   return 0;
 }

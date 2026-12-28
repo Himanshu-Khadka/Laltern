@@ -2,8 +2,10 @@
 #include <string.h>
 #include "board.h"
 #include "epd.h"
+#include "briefing_view.h"
 #include "gfx.h"
 #include "logo.h"
+#include "net.h"
 #include "power.h"
 #include "settings.h"
 #include "fonts.h"
@@ -39,17 +41,21 @@ static int H() { return gfxHeight(); }
 
 void uiHeader(const char* title, bool big) {
   const Font& f = big ? sansb24 : sansb19;
-  gfxTextFit(f, 24, 36, title, W() - 160);
+  gfxTextFit(f, 24, 36, title, W() - (netBars() > 0 ? 196 : 160));
   int pct = batteryPercent();
+  int left = W() - 24;  // how far the marks on the right reach
   if (pct >= 0) {
     char b[16];
     snprintf(b, sizeof b, "%d%%", pct);
     int w = gfxTextWidth(sans16, b);
     gfxText(sans16, W() - 66 - w, 33, b);
     gfxBattery(W() - 58, 20, pct, isCharging());
+    left = W() - 66 - w;
   } else if (onUsbPower()) {
     gfxTextRight(sans16, W() - 24, 33, "USB");
+    left -= gfxTextWidth(sans16, "USB");
   }
+  if (netBars() > 0) gfxWifi(left - 36, 18, netBars());
   gfxHLine(24, 50, W() - 48);
 }
 
@@ -205,4 +211,13 @@ void uiOffScreen() {
     gfxTextCentre(sans16, W() / 2, H() - 60, "Press the power button or plug in USB to switch on");
   }
   uiPresent(REFRESH_FULL);
+}
+
+int uiBriefingBottom() { return footerTop() - 8; }
+
+void uiBriefing(const BriefingView& v, int page, const char* hintLeft, const char* hintRight) {
+  gfxClear();
+  uiHeader(EZREAD_NAME);
+  briefingDraw(v, page);
+  uiFooter(hintLeft, hintRight);
 }

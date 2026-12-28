@@ -4,18 +4,28 @@ EZREAD is e-book reader firmware for the **Waveshare ESP32-S3-ePaper-3.97** boar
 (ESP32-S3 with a 3.97 inch, 800 × 480 black-and-white e-paper panel, microSD
 slot and battery charger). It reads **EPUB** and **TXT** books from the memory
 card, remembers your place in every book, keeps bookmarks, and lets you send
-books from a phone or laptop over Wi-Fi.
+books from a phone or laptop over Wi-Fi. It updates itself from this
+repository, and AI apps such as ChatGPT, Grok and Claude can send it a daily
+news briefing.
 
-> Status: version 1.2. The firmware builds cleanly and the book import and page
-> layout are tested on a computer in both screen directions. Version 1.1 ran on
-> the board; 1.2 turns the default portrait the right way up and changes how
-> page buttons work, and has not been run on the board yet. See "Not yet
-> checked on hardware" below.
+> Status: version 1.3 adds updates from GitHub and news from AI apps. Both were
+> tested on a computer and on a simulated ESP32-S3, including damaged
+> downloads and versions that crash. They have not been run on the board yet.
+> See "Not yet checked on hardware" below.
 
-## Flash the ready-made firmware
+## Install EZREAD over USB
 
-The `firmware/` folder has `EZREAD-1.2.0-factory.bin`, one file that holds
-everything (boot loader, partition table and app). It goes at address `0x0`.
+You need the cable once. After that EZREAD updates over Wi-Fi.
+
+The files are on the [Releases](https://github.com/Himanshu-Khadka/laltern/releases/latest)
+page:
+
+| File | Address | Use it when |
+|---|---|---|
+| `EZREAD-usb.bin` | `0xe000` | EZREAD is already on the board. Keeps Wi-Fi and settings |
+| `EZREAD-factory.bin` | `0x0` | The board is new or was erased. Clears all settings |
+
+Books, places and bookmarks are on the memory card and stay either way.
 
 1. Connect the board to your computer with a USB data cable.
 2. If the board is not found, unplug it, hold **BOOT** while plugging the
@@ -23,18 +33,140 @@ everything (boot loader, partition table and app). It goes at address `0x0`.
 3. Flash it, either way:
    - **In a browser** (Chrome or Edge): open
      <https://espressif.github.io/esptool-js/>, click Connect, pick the board's
-     port, add `EZREAD-1.2.0-factory.bin` at address `0x0`, click Program.
+     port, add the file at its address from the table, click Program. Don't
+     click Erase Flash: it clears the settings.
    - **With esptool** (`pip install esptool`):
 
      ```
-     esptool --chip esp32s3 --baud 921600 write-flash 0x0 firmware/EZREAD-1.2.0-factory.bin
+     esptool --chip esp32s3 --baud 921600 write-flash 0xe000 EZREAD-usb.bin
      ```
 
-     Older esptool versions spell it `esptool.py ... write_flash`.
+     For a new board: `write-flash 0x0 EZREAD-factory.bin`. Older esptool
+     versions spell it `esptool.py ... write_flash`.
 4. Unplug the board and plug it back in.
 
-To flash the parts separately instead: `bootloader.bin` at `0x0`,
-`partitions.bin` at `0x8000`, `EZREAD-1.2.0-app.bin` at `0x10000`.
+The `firmware/` folder still has the older version 1.2.0.
+
+## Updates
+
+Save your home Wi-Fi once on the Wi-Fi page (see "Sending books over Wi-Fi").
+From then on EZREAD looks for a new version about once a day while it sleeps,
+together with the news or else at 4 AM, and installs it. It never does this
+while you read. By itself it only installs with the battery at 40% or more, or
+on USB power.
+
+- **By hand**: Settings → Firmware update, then centre.
+- **Off**: Settings → Update by itself.
+
+What keeps an update safe:
+
+- EZREAD only asks this repository's releases, over a connection whose
+  certificate it checks, and compares the size and SHA-256 of the file with
+  what the release says.
+- The new version goes into a spare half of the memory. If the download stops,
+  the old version just keeps running.
+- The first start is a trial. The screen, the memory card and your home Wi-Fi
+  must work, and GitHub must be reachable. After a crash, a hang or a power
+  cut EZREAD goes back to the old version. After three failed tries it leaves
+  that version alone and waits for the next one.
+- Settings, Wi-Fi, books, places and bookmarks are not touched.
+
+For whoever maintains this repository: every push to `main` that changes more
+than documents is tested, built and published by
+`.github/workflows/release.yml`, and every EZREAD with updates on installs it
+within about a day. So only push to `main` what you would put on every reader.
+A build from your own computer is numbered `1.3.0`, so it is replaced by the
+newest release too unless you switch updates off.
+
+## News from AI apps
+
+EZREAD wakes up once a day, collects your briefing over your home Wi-Fi, shows
+it on the sleep screen and sleeps on. Press down to read on, or open **News**
+at the top of the library. Up and down turn pages and go to older briefings;
+the last 20 are kept on the memory card.
+
+A sleeping reader can't be reached from the internet, so the AI app leaves the
+briefing in a mailbox and EZREAD picks it up there.
+
+### Set it up on the reader
+
+1. Open **Settings → Send books over Wi-Fi** and open the page on your phone.
+2. Save your **home Wi-Fi**.
+3. Under **News from AI apps** choose **From a private mailbox**, set the time,
+   and copy the mail address (`ntfy-ezread-…@ntfy.sh`). Press Save.
+4. Send a short test mail to that address yourself, then open **News** on the
+   reader and press centre. If it shows up, the reader is ready.
+
+### Set it up in the AI app
+
+Give the app this task, and let it run at least 30 minutes before the time you
+chose on the reader:
+
+> Every day at 6:15 AM, write a short morning briefing of today's news with
+> the sections WORLD, TECH and MARKETS: one or two sentences each, plain text,
+> no links, under 3,500 characters. Then email it to *(the address you copied)*
+> with the subject "Morning briefing".
+
+- **Claude**: connect Gmail under Connectors, and create a scheduled task with
+  the text above. Allow the Gmail send tool to run without asking, or the task
+  waits for you. Scheduled tasks need a paid plan.
+- **Grok**: connect Gmail under Connectors and allow it to send. Create an
+  automation at grok.com/automations with the text above.
+- **ChatGPT**: connect Gmail, and create a scheduled task with the text above.
+  Since late 2026 some people report that ChatGPT's safety checks stop mails
+  that a task sends on its own. If yours don't arrive, create the task in Work
+  mode, or use one of the other two apps.
+
+These steps were checked against the apps' help pages in December 2026. Menus
+change, so look for the same words if something moved.
+
+### Good to know
+
+- The mailbox is run by [ntfy.sh](https://ntfy.sh), a free service that needs no
+  account. It keeps a message for 12 hours and cuts it after about 4,000 characters.
+- The address is long and random, and it works like a password: whoever knows
+  it can read the mailbox and write to it. Don't share it, and leave private
+  matters out of the briefing. **New address and key** on the Wi-Fi page makes
+  a new one.
+- Everything is shown as plain text. EZREAD never opens links or runs anything
+  from a message. Emoji are left out. The fonts cover English and other Western
+  European languages; letters from other scripts show as `?`.
+- If nothing is there at the set time, EZREAD looks again after 15 minutes, 45
+  minutes and 2 hours.
+
+### For developers
+
+**Your own address.** Choose **From my own web address** and EZREAD fetches that
+address once a day: `https://` anywhere, `http://` only inside your home
+network. A key, if you set one, is sent as `Authorization: Bearer <key>`.
+
+**Straight to the reader.** While the Wi-Fi page is open on the reader, or all
+the time on the charger if you switch that on, programs on your home network
+can post to it. The key is on the Wi-Fi page:
+
+```
+curl http://ezread.local/api/news \
+  -H "Authorization: Bearer YOUR-KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Morning briefing","from":"My app",
+       "sections":[{"heading":"World","text":"One or two sentences."}]}'
+```
+
+The answer is `{"ok":true,"saved":true}`, 401 for a wrong key, or 400 with the
+reason in `error`. `GET /api/news` with the key tests the connection.
+
+All three ways take the same JSON or plain text, up to 16 KB:
+
+| Field | Meaning |
+|---|---|
+| `title` | Shown large at the top |
+| `from` | Who sent it |
+| `sections` | A list of `{"heading": "...", "text": "..."}` |
+| `text` | Instead of `sections`: one plain text |
+
+In plain text, a short line in CAPITALS, a line starting with `#` or a short line
+ending with a colon becomes a heading, `- ` makes a list, and a first line
+`From: name` names the sender.
 
 ## Prepare the memory card
 
@@ -82,7 +214,10 @@ Optional: on that page, save your home Wi-Fi. While the portal is open, EZREAD
 then also joins your home network and shows its address there, so you can
 upload without switching networks. Pages opened through the home network ask
 for user name `ezread` and the 4-digit code shown on the screen and in
-**About EZREAD**. Wi-Fi is off at all other times.
+**About EZREAD**. After 20 wrong codes it stops answering there until you open
+the page on the reader again. Otherwise Wi-Fi is only on for the daily news and
+update check, and on the charger if you let apps send news straight to the
+reader.
 
 ## Sleep, wake and battery
 
@@ -96,6 +231,9 @@ for user name `ezread` and the 4-digit code shown on the screen and in
 - On battery, EZREAD rests the chip between page turns.
 - **Settings → Switch off** turns the board off through its power chip. Press
   the power button or plug in USB to switch on.
+- For news and updates EZREAD wakes by itself once a day, is online for some
+  seconds and sleeps on. By calculation that costs less than 1% of the battery
+  in ten days; an update adds a little.
 - When the battery is nearly empty, EZREAD saves your place and sleeps.
 
 ## Settings
@@ -113,6 +251,8 @@ for user name `ezread` and the 4-digit code shown on the screen and in
   refreshes (4, 8, 16 or 32), or Never (only when you open a new screen).
   Fewer full refreshes means more faint leftover marks on the page.
 - **Sleep when idle for**: 2, 5, 10, 20, 30, 60 minutes, or Never.
+- **News**: opens the briefings, and shows when they are collected.
+- **Firmware update**, **Update by itself**: see "Updates".
 - **Look for new books on the card**: after copying books by hand.
 
 ## Book formats
@@ -144,7 +284,16 @@ ArduinoJson and XPowersLib. The single-file image is written to
 Host tests for book import and page layout (needs g++ and zlib):
 
 ```
-test/host/run.sh path/to/book.epub path/to/book.txt
+sh test/host/run.sh path/to/book.epub path/to/book.txt
+```
+
+Versions, wake times and news messages have their own test, and
+`test/host/screens.sh` draws the main screens to pictures. Both need
+ArduinoJson, which the build downloads:
+
+```
+sh test/host/logic.sh
+sh test/host/screens.sh
 ```
 
 Three short sample books are in `test/host/samples/`. The tests write the
@@ -164,6 +313,11 @@ with `python3 tools/make_logo.py`.
 | `src/layout.cpp` | Justified page layout (one function measures and draws) |
 | `src/library.cpp` | Finding books on the card, saved state per book |
 | `src/portal.cpp`, `src/portal_page.h` | Wi-Fi portal and its web page |
+| `src/update.cpp`, `src/release.cpp` | Updates from GitHub, the trial start and going back |
+| `src/news.cpp`, `src/briefing.cpp`, `src/briefing_view.cpp` | Collecting, reading and drawing the news |
+| `src/net.cpp` | Home Wi-Fi and downloads with checked certificates |
+| `src/schedule.cpp` | When a sleeping EZREAD wakes up |
+| `tools/release.py`, `.github/workflows/release.yml` | Publishing a new version |
 | `src/ui.cpp` | Shared screens, list drawing, refresh choice |
 | `src/epd.cpp` | Panel driver over hardware SPI |
 | `src/power.cpp` | Battery, light sleep, deep sleep, switch off |
@@ -184,6 +338,11 @@ but was written without the board connected:
 - Battery level and charging from the power chip, and Switch off (it relies
   on the board's power button to switch back on, or on plugging in USB).
 - Light sleep between page turns on battery.
+- Updates and news over real Wi-Fi: the simulated board used a wired network
+  and stand-ins for GitHub and ntfy.sh with their own certificate.
+- A real mail from ChatGPT, Grok or Claude through ntfy.sh.
+- Waking by the timer, how exactly the clock runs asleep, and what a day of
+  news and updates takes from the battery.
 - The Wi-Fi portal on a real phone, including the sign-in page opening by
   itself.
 

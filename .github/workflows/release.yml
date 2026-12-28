@@ -1,0 +1,51 @@
+# Every push to main that changes the firmware is tested, built and published
+# as a new version. Readers find it there and install it while they sleep.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/**", "firmware/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install PlatformIO
+        run: |
+          python3 -m venv ../venv
+          ../venv/bin/pip install --quiet platformio
+
+      - name: Number this version
+        run: python3 tools/release.py number "$GITHUB_RUN_NUMBER"
+
+      - name: Build
+        run: ../venv/bin/pio run
+
+      - name: Test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+          sh test/host/logic.sh
+          sh test/host/run.sh test/host/samples/*
+          sh test/host/screens.sh
+
+      - name: Pack
+        run: python3 tools/release.py pack
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(python3 tools/release.py tag)
+          git log -1 --format=%B > release/notes.txt
+          gh release create "$TAG" release/EZREAD-app.bin release/EZREAD-usb.bin release/EZREAD-factory.bin release/version.json \
+            --target "$GITHUB_SHA" --title "EZREAD ${TAG#v}" --notes-file release/notes.txt --latest

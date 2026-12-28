@@ -32,3 +32,8 @@ void uiProgress(const char* title, const char* what, int percent);
 
 void uiSleepScreen(const char* reading);
 void uiOffScreen();
+
+// Draws one page of a briefing, with hints in the footer.
+struct BriefingView;
+int uiBriefingBottom();
+void uiBriefing(const BriefingView& v, int page, const char* hintLeft, const char* hintRight);
