@@ -1,13 +1,17 @@
 #include "portal.h"
-#include <WiFi.h>
 #include <WebServer.h>
+#include <uri/UriBraces.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <SD_MMC.h>
 #include <ArduinoJson.h>
 #include "board.h"
 #include "library.h"
+#include "ask.h"
+#include "mcp.h"
 #include "news.h"
+#include "power.h"
+#include "radio.h"
 #include "schedule.h"
 #include "settings.h"
 #include <sys/time.h>
@@ -19,12 +23,25 @@ static bool active = false;     // the whole portal
 static bool listening = false;  // only the news address
 static bool newsIn = false;
 static int wrongCodes = 0;
-static String apName;
 static int received = 0;
 static String lastEvent;
 static uint32_t lastActivity = 0;
 static bool changed = false;
-static bool homeWasUp = false;
+
+// The home network. Joining it, or a new one the owner just typed, takes a
+// few seconds; the screen follows.
+enum HomeState { HOME_OFF, HOME_JOINING, HOME_UP };
+static HomeState home = HOME_OFF;
+static bool ownView = false;          // the screen shows EZREAD's own network
+static bool ownWanted = false;        // because the owner pressed for it
+static String trySsid, tryPass;       // what is being joined
+static bool asked = false;            // a new network was typed on the page
+static String askSsid, askPass;
+static uint32_t homeSince = 0, askedAt = 0, ownUsed = 0;
+static String homeNote;               // why joining did not work
+static String pass;                   // in the QR code, new each time
+static PortalView view;
+static const uint32_t kJoinMs = 25000;
 
 // Upload in progress.
 static fs::File upFile;
@@ -34,11 +51,19 @@ static bool upAllowed = false;
 static void touch() { lastActivity = millis(); }
 
 // Pages reached through EZREAD's own network need no code: joining it already
-// took the Wi-Fi password. Through the home network they need the code.
-static bool viaOwnNetwork() { return server->client().localIP() == WiFi.softAPIP(); }
+// took the Wi-Fi password. Through the home network they need the pass from
+// the QR code, or the 4-digit code.
+static bool viaOwnNetwork() { return radioOwnIp() != IPAddress() && server->client().localIP() == radioOwnIp(); }
+
+static bool hasPass() {
+  const String c = "; " + server->header("Cookie") + ";";
+  const int at = c.indexOf("; ezread=");
+  return at >= 0 && keyMatches(c.substring(at + 9, c.indexOf(';', at + 9)).c_str(), pass.c_str());
+}
 
 static bool allowed() {
-  if (viaOwnNetwork()) return true;
+  if (viaOwnNetwork()) { ownUsed = millis(); return true; }
+  if (hasPass()) return true;
   // Four digits are quickly guessed by a program, so stop answering after a
   // few wrong ones until the portal is opened again.
   if (wrongCodes >= 20) return false;
@@ -52,6 +77,17 @@ static bool guard() {
   if (allowed()) return true;
   server->requestAuthentication(BASIC_AUTH, EZREAD_NAME, "Enter the 4-digit code shown on the reader.");
   return false;
+}
+
+// The address in the QR code. It hands the pass to the browser and goes on to
+// the page, so the pass does not stay in the address line.
+static void handlePass() {
+  touch();
+  if (wrongCodes < 20 && !keyMatches(server->pathArg(0).c_str(), pass.c_str())) wrongCodes++;
+  else if (wrongCodes < 20) server->sendHeader("Set-Cookie", "ezread=" + pass + "; Path=/; HttpOnly; SameSite=Lax");
+  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("Location", "/", true);
+  server->send(302, "text/plain", "");
 }
 
 static void sendJson(int code, JsonDocument& doc) {
@@ -82,7 +118,11 @@ static void handleInfo() {
   doc["free"] = sdFreeBytes();
   doc["total"] = sdTotalBytes();
   doc["ssid"] = settings.homeSsid;
-  doc["home"] = portalHomeStatus();
+  doc["home"] = home == HOME_UP ? "up" : home == HOME_JOINING ? "joining" : "off";
+  doc["joining"] = asked ? askSsid : trySsid;
+  doc["note"] = homeNote;
+  doc["own"] = viaOwnNetwork();
+  doc["change"] = ownView && settings.homeSsid.length() > 0;
   JsonArray arr = doc["books"].to<JsonArray>();
   for (const BookFile& b : listBookFiles()) {
     JsonObject o = arr.add<JsonObject>();
@@ -209,33 +249,130 @@ static void handleDelete() {
   sendJson(200, doc);
 }
 
-static void joinHome() {
-  if (settings.homeSsid.isEmpty()) return;
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.begin(settings.homeSsid.c_str(), settings.homePass.c_str());
+static void join(const String& ssid, const String& key) {
+  trySsid = ssid;
+  tryPass = key;
+  home = HOME_JOINING;
+  homeSince = millis();
+  radioJoin(ssid, key);
+  changed = true;
 }
 
+static void startOwn() {
+  if (radioOwnIp() == IPAddress()) {
+    if (!radioOwnStart(radioOwnName(), settings.apPass)) return;
+    dns = new DNSServer();
+    dns->setErrorReplyCode(DNSReplyCode::NoError);
+    dns->start(53, "*", radioOwnIp());
+  }
+  ownUsed = millis();
+}
+
+static void stopOwn() {
+  if (dns) {
+    dns->stop();
+    delete dns;
+    dns = nullptr;
+  }
+  radioOwnStop();
+}
+
+static void showOwn() {
+  startOwn();
+  ownView = true;
+  changed = true;
+}
+
+// The page asks to join another network. The answer goes out first, then
+// portalLoop does it; what was saved stays until the new one works.
 static void handleWifi() {
   if (!guard()) return;
   String ssid = server->arg("ssid");
   ssid.trim();
   if (ssid.length() > 32) return sendError(400, "Network name is too long");
-  String pass = server->arg("pass");
-  if (pass.length() > 63) return sendError(400, "Password is too long");
+  String key = server->arg("pass");
+  if (key.length() > 63) return sendError(400, "Password is too long");
   // An empty password field keeps the saved one for the same network.
-  if (pass.isEmpty() && ssid == settings.homeSsid) pass = settings.homePass;
-  settings.homeSsid = ssid;
-  settings.homePass = pass;
-  settingsSave();
+  if (key.isEmpty() && ssid == settings.homeSsid) key = settings.homePass;
+  asked = true;
+  askedAt = millis();
+  askSsid = ssid;
+  askPass = key;
+  homeNote = "";
   JsonDocument doc;
   doc["ok"] = true;
   sendJson(200, doc);
-  delay(50);
-  WiFi.disconnect(false);
-  homeWasUp = false;
-  if (ssid.isEmpty()) WiFi.mode(WIFI_AP);
-  else joinHome();
-  changed = true;
+}
+
+static void saveHome(const String& ssid, const String& key) {
+  if (ssid == settings.homeSsid && key == settings.homePass) return;
+  settings.homeSsid = ssid;
+  settings.homePass = key;
+  settingsSave();
+}
+
+static void mindHome() {
+  const uint32_t now = millis();
+  if (asked && now - askedAt > 400) {
+    asked = ownWanted = false;
+    if (askSsid.isEmpty()) {
+      saveHome("", "");
+      showOwn();  // first, so the radio never goes off in between
+      radioLeave();
+      home = HOME_OFF;
+    } else {
+      join(askSsid, askPass);
+    }
+    return;
+  }
+  const bool up = home != HOME_OFF && radioHomeUp(trySsid);
+  if (home == HOME_JOINING && up) {
+    home = HOME_UP;
+    const bool isNew = trySsid != settings.homeSsid || tryPass != settings.homePass;
+    saveHome(trySsid, tryPass);
+    // Stay where the owner wanted to change the network, or where a new one
+    // just failed and can be tried again.
+    if (isNew || (!ownWanted && homeNote.isEmpty())) {
+      homeNote = "";
+      ownView = false;
+    }
+    changed = true;
+  } else if (home == HOME_JOINING && now - homeSince > kJoinMs) {
+    const bool wasNew = trySsid != settings.homeSsid || tryPass != settings.homePass;
+    if (wasNew || homeNote.isEmpty())
+      homeNote = "Could not join " + trySsid + (wasNew ? ". Check the name and the password." : ".");
+    if (wasNew && settings.homeSsid.length()) {
+      join(settings.homeSsid, settings.homePass);
+    } else {
+      startOwn();  // first, so the radio never goes off in between
+      radioLeave();
+      home = HOME_OFF;
+    }
+    showOwn();
+  } else if (home == HOME_UP && !up) {
+    home = HOME_JOINING;  // the router went away; the radio looks for it by itself
+    homeSince = now;
+    changed = true;
+  }
+  // Its own network goes once nobody needs it, so phones return to the home one.
+  if (!ownView && radioOwnIp() != IPAddress() && home == HOME_UP && now - homeSince > 30000 && now - ownUsed > 30000) stopOwn();
+}
+
+void portalToggle() {
+  touch();
+  ownWanted = !ownView;
+  if (!ownView) {
+    homeNote = "";
+    showOwn();
+  } else if (home == HOME_UP) {
+    homeNote = "";
+    ownView = false;
+    changed = true;
+  } else if (home == HOME_OFF && settings.homeSsid.length()) {
+    homeNote = "";
+    join(settings.homeSsid, settings.homePass);
+    ownView = false;
+  }
 }
 
 // ---------------------------------------------------------------- news
@@ -243,8 +380,19 @@ static void handleWifi() {
 static bool newsGuard() {
   if (keyMatches(bearerKey(server->header("Authorization").c_str()), settings.newsKey.c_str())) return true;
   delay(200);
+  server->sendHeader("WWW-Authenticate", "Bearer");
   sendError(401, "Send the news key as: Authorization: Bearer <key>");
   return false;
+}
+
+static void takeNews(Briefing& b) {
+  b.at = 0;  // the reader's own clock counts
+  newsAccept(b);
+  newsIn = true;
+  settings.newsAt = (uint32_t)time(nullptr);
+  settingsSave();
+  lastEvent = "Received news: " + String(b.title.c_str());
+  changed = true;
 }
 
 static void handleNewsPost() {
@@ -253,13 +401,7 @@ static void handleNewsPost() {
   Briefing b;
   std::string why;
   if (!briefingParse(server->arg("plain").c_str(), b, why)) return sendError(400, why.c_str());
-  b.at = 0;  // the reader's own clock counts
-  newsAccept(b);
-  newsIn = true;
-  settings.newsAt = (uint32_t)time(nullptr);
-  settingsSave();
-  lastEvent = "Received news: " + String(b.title.c_str());
-  changed = true;
+  takeNews(b);
   JsonDocument doc;
   doc["ok"] = true;
   doc["saved"] = !newsNotSaved();
@@ -276,7 +418,49 @@ static void handleNewsGet() {
   sendJson(200, doc);
 }
 
+// Agents on the home network, over the Model Context Protocol.
+static bool mcpNews(const std::string& json, std::string& said) {
+  Briefing b;
+  if (!briefingParse(json, b, said)) return false;
+  takeNews(b);
+  said = newsNotSaved() ? "It is on the reader, but could not be kept on the memory card." : "It is on the reader.";
+  return true;
+}
+
+static std::string mcpStatus() {
+  String s = EZREAD_NAME " " EZREAD_VERSION ".";
+  const int battery = batteryPercent();
+  if (battery >= 0) s += " Battery " + String(battery) + "%.";
+  s += sdReady() ? " " + String(listBookFiles().size()) + " books on the card." : String(" No memory card.");
+  Briefing b;
+  if (newsGet(0, b)) s += " Newest briefing: \"" + String(b.title.c_str()) + "\"" + (clockKnown(b.at) ? ", " + String(dayText(b.at, time(nullptr)).c_str()) + " at " + clockText(b.at).c_str() : String("")) + ".";
+  return s.c_str();
+}
+
+static void handleMcp() {
+  touch();
+  // A web page must not reach the reader through its visitor's browser.
+  const String origin = server->header("Origin");
+  if (origin.length() && origin != "http://" + server->header("Host")) return sendError(403, "Not from a web page");
+  if (server->method() != HTTP_POST) {
+    server->sendHeader("Allow", "POST");
+    return sendError(405, "Use POST");
+  }
+  if (!newsGuard()) return;
+  McpRequest q;
+  q.body = server->arg("plain").c_str();
+  q.version = server->header("MCP-Protocol-Version").c_str();
+  q.method = server->header("Mcp-Method").c_str();
+  q.name = server->header("Mcp-Name").c_str();
+  const McpReply r = mcpAnswer(q, {EZREAD_VERSION, mcpNews, mcpStatus});
+  server->send(r.code, "application/json", r.body.c_str());
+}
+
 static void addNewsRoutes() {
+  // The Authorization header is always kept.
+  const char* keys[] = {"Host", "Cookie", "Origin", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"};
+  server->collectHeaders(keys, sizeof keys / sizeof keys[0]);
+  server->on("/mcp", HTTP_ANY, handleMcp);
   server->on("/api/news", HTTP_POST, handleNewsPost);
   server->on("/api/news", HTTP_GET, handleNewsGet);
 }
@@ -305,6 +489,16 @@ static void sendSetup() {
   doc["box"] = newsBoxUrl();
   doc["url"] = settings.newsUrl;
   doc["urlKey"] = settings.newsUrlKey.length() > 0;
+  JsonArray who = doc["services"].to<JsonArray>();
+  for (int i = 0; i < ASK_COUNT; i++) {
+    JsonObject o = who.add<JsonObject>();
+    o["name"] = askInfo(i).name;
+    o["model"] = askInfo(i).model;
+  }
+  doc["service"] = settings.askService;
+  doc["askKey"] = settings.askKey.length() > 0;  // never the key itself
+  doc["askModel"] = settings.askModel;
+  doc["askWhat"] = settings.askWhat;
   doc["key"] = settings.newsKey;
   doc["listen"] = settings.newsListen;
   doc["autoUpdate"] = settings.autoUpdate;
@@ -321,10 +515,34 @@ static void handleSetupPost() {
   const int source = server->arg("source").toInt(), minute = server->arg("minute").toInt();
   String url = server->arg("url");
   url.trim();
-  if (source < NEWS_OFF || source > NEWS_ADDRESS || minute < 0 || minute > 1439) return sendError(400, "Not a setting");
+  if (source < NEWS_OFF || source > NEWS_ASK || minute < 0 || minute > 1439) return sendError(400, "Not a setting");
   if (url.length() ? !newsAddressOk(url.c_str()) : source == NEWS_ADDRESS)
     return sendError(400, "The address must start with https:// (http:// only works inside your home network)");
   if (server->arg("urlKey").length() > 200) return sendError(400, "The key is too long");
+  int service = settings.askService;
+  String askKey = settings.askKey, askModel = settings.askModel, askWhat = settings.askWhat;
+  if (server->hasArg("service")) {
+    service = server->arg("service").toInt();
+    if (service < 0 || service >= ASK_COUNT) return sendError(400, "Not a setting");
+    if (service != settings.askService) askKey = "";  // never send a key to another service
+    String k = server->arg("askKey");
+    k.trim();
+    if (k.length()) {
+      if (!askKeyOk(k.c_str())) return sendError(400, "This does not look like an API key");
+      askKey = k;
+    }
+    askModel = server->arg("askModel");
+    askModel.trim();
+    if (!askModelOk(askModel.c_str())) return sendError(400, "This does not look like the name of a model");
+    askWhat = server->arg("askWhat");
+    askWhat.trim();
+    if (askWhat.length() > 1500) return sendError(400, "What to write about is too long");
+  }
+  if (source == NEWS_ASK && askKey.isEmpty()) return sendError(400, "Paste the API key first");
+  settings.askService = service;
+  settings.askKey = askKey;
+  settings.askModel = askModel;
+  settings.askWhat = askWhat;
   if (url != settings.newsUrl) {
     settings.newsUrlKey = "";  // never send a key to an address it wasn't meant for
     settings.newsPrint = 0;
@@ -349,7 +567,7 @@ static void handleNotFound() {
   // Phones check a few known addresses to find sign-in pages; send them all
   // to the portal so it opens by itself on EZREAD's network.
   if (viaOwnNetwork()) {
-    server->sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
+    server->sendHeader("Location", "http://" + radioOwnIp().toString() + "/", true);
     server->send(302, "text/plain", "");
     return;
   }
@@ -360,26 +578,24 @@ static void handleNotFound() {
 bool portalStart() {
   if (active) return true;
   listenStop();
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
-  char name[20];
-  snprintf(name, sizeof name, "%s-%02X%02X", EZREAD_NAME, mac[4], mac[5]);
-  apName = name;
-  WiFi.persistent(false);
-  WiFi.mode(settings.homeSsid.isEmpty() ? WIFI_AP : WIFI_AP_STA);
-  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
-  if (!WiFi.softAP(apName.c_str(), settings.apPass.c_str(), 6, 0, 4)) {
-    WiFi.mode(WIFI_OFF);
-    return false;
+  received = 0;
+  wrongCodes = 0;
+  lastEvent = homeNote = "";
+  home = HOME_OFF;
+  asked = ownView = ownWanted = false;
+  if (settings.homeSsid.length()) {
+    join(settings.homeSsid, settings.homePass);
+  } else {
+    showOwn();
+    if (radioOwnIp() == IPAddress()) {
+      radioOff();
+      return false;
+    }
   }
-  joinHome();
-  dns = new DNSServer();
-  dns->setErrorReplyCode(DNSReplyCode::NoError);
-  dns->start(53, "*", WiFi.softAPIP());
+  pass = randomString("abcdefghjkmnpqrstuvwxyz23456789", 20);  // the radio is on: random enough
   server = new WebServer(80);
-  const char* keys[] = {"Host"};
-  server->collectHeaders(keys, 1);
   server->on("/", HTTP_GET, handleRoot);
+  server->on(UriBraces("/s/{}"), HTTP_GET, handlePass);
   server->on("/api/info", HTTP_GET, handleInfo);
   server->on("/upload", HTTP_POST, handleUploadDone, handleUploadChunk);
   server->on("/api/delete", HTTP_POST, handleDelete);
@@ -393,10 +609,6 @@ bool portalStart() {
   MDNS.begin("ezread");
   MDNS.addService("http", "tcp", 80);
   active = true;
-  received = 0;
-  wrongCodes = 0;
-  lastEvent = "";
-  homeWasUp = false;
   touch();
   changed = true;
   return true;
@@ -409,12 +621,9 @@ void portalStop() {
   server->stop();
   delete server;
   server = nullptr;
-  dns->stop();
-  delete dns;
-  dns = nullptr;
-  WiFi.softAPdisconnect(true);
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
+  stopOwn();
+  radioOff();
+  pass = "";
   active = false;
 }
 
@@ -455,32 +664,33 @@ bool portalTakeNews() {
 void portalLoop() {
   if (listening) server->handleClient();
   if (!active) return;
-  dns->processNextRequest();
+  if (dns) dns->processNextRequest();
   server->handleClient();
-  bool up = WiFi.status() == WL_CONNECTED;
-  if (up != homeWasUp) {
-    homeWasUp = up;
-    changed = true;
+  mindHome();
+}
+
+const PortalView& portalView() {
+  view = PortalView();
+  view.own = ownView;
+  view.joining = home == HOME_JOINING;
+  view.joined = home == HOME_UP;
+  view.saved = settings.homeSsid.length() > 0;
+  view.ssid = (home == HOME_OFF ? settings.homeSsid : trySsid).c_str();
+  if (home == HOME_UP) {
+    view.url = ("http://" + radioHomeIp().toString()).c_str();
+    view.qr = view.url + "/s/" + pass.c_str();
   }
-}
-
-String portalApName() { return apName; }
-String portalApPassword() { return settings.apPass; }
-String portalApUrl() { return "http://" + WiFi.softAPIP().toString(); }
-
-String portalHomeUrl() {
-  if (!active || WiFi.status() != WL_CONNECTED) return "";
-  return "http://" + WiFi.localIP().toString();
-}
-
-String portalHomeStatus() {
-  if (settings.homeSsid.isEmpty()) return "";
-  if (WiFi.status() == WL_CONNECTED) return "Joined " + settings.homeSsid + " at " + WiFi.localIP().toString();
-  return "Joining " + settings.homeSsid + "…";
+  view.code = settings.accessCode.c_str();
+  view.ownName = radioOwnName().c_str();
+  view.ownPass = settings.apPass.c_str();
+  view.ownUrl = ("http://" + radioOwnIp().toString()).c_str();
+  view.note = homeNote.c_str();
+  view.event = lastEvent.c_str();
+  view.received = received;
+  return view;
 }
 
 int portalReceived() { return received; }
-String portalLastEvent() { return lastEvent; }
 uint32_t portalLastActivity() { return lastActivity; }
 
 bool portalTakeChange() {

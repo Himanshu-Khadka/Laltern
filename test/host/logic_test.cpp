@@ -4,7 +4,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <ArduinoJson.h>
+#include "ask.h"
 #include "briefing.h"
+#include "chunked.h"
+#include "mcp.h"
 #include "release.h"
 #include "schedule.h"
 
@@ -219,8 +224,183 @@ static void doors() {
   CHECK(!newsAddressOk("https://example.com/\r\nX: y"));
 }
 
+static std::string unchunk(const std::string& in, size_t piece, bool& done, bool& broken) {
+  Unchunk u;
+  std::string out;
+  for (size_t i = 0; i < in.size(); i += piece) {
+    std::string p = in.substr(i, piece);
+    const size_t n = u.feed((uint8_t*)&p[0], p.size());
+    out += p.substr(0, n);
+  }
+  done = u.done;
+  broken = u.broken;
+  return out;
+}
+
+static void chunks() {
+  bool done, broken;
+  const std::string all = "5\r\nHello\r\n1B;name=x\r\n, this is a longer piece.\r\n\r\n0\r\n\r\n";
+  for (size_t piece = 1; piece < 70; piece++) {
+    SAME(unchunk(all, piece, done, broken), "Hello, this is a longer piece.\r\n");
+    CHECK(done); CHECK(!broken);
+  }
+  SAME(unchunk("5\r\nHel", 3, done, broken), "Hel"); CHECK(!done); CHECK(!broken);
+  unchunk("<html>", 9, done, broken); CHECK(broken);
+  unchunk("\r\n", 9, done, broken); CHECK(broken);
+  unchunk("fffffffff\r\n", 9, done, broken); CHECK(broken);
+  unchunk("2\r\nabc", 9, done, broken); CHECK(broken);
+}
+
+static bool answer(int service, const std::string& stream, std::string& text, std::string& why, size_t piece = 7) {
+  AskReader r(service);
+  for (size_t i = 0; i < stream.size(); i += piece) r.feed(stream.c_str() + i, std::min(piece, stream.size() - i));
+  text = why = "";
+  return r.result(text, why);
+}
+
+static void asking() {
+  CHECK(askKeyOk("sk-test-0123456789")); CHECK(!askKeyOk("")); CHECK(!askKeyOk("short")); CHECK(!askKeyOk("key with spaces")); CHECK(!askKeyOk("key\r\nX: 1234567"));
+  CHECK(askModelOk("")); CHECK(askModelOk("gpt-6.2-sol")); CHECK(!askModelOk("../x")); CHECK(!askModelOk("a b")); CHECK(!askModelOk("a?b=c")); CHECK(!askModelOk(std::string(61, 'a')));
+
+  setenv("TZ", "UTC0", 1); tzset();
+  const time_t now = 1798466460;
+  for (int s = 0; s < ASK_COUNT; s++) {
+    const AskRequest q = askBuild(s, "KEY-0123456789", "", "Robots \"and\" ducks\nin Edmonton", now);
+    CHECK(q.url.compare(0, 8, "https://") == 0);
+    JsonDocument d;
+    CHECK(!deserializeJson(d, q.body));
+    CHECK(q.body.find("KEY-0") == std::string::npos); CHECK(q.url.find("KEY-0") == std::string::npos);
+    CHECK(q.body.find("Robots \\\"and\\\" ducks\\nin Edmonton") != std::string::npos);
+    CHECK(q.body.find("Monday, December 28, 2026") != std::string::npos);
+    int keys = 0;
+    for (const auto& h : q.headers) keys += h.second.find("KEY-0123456789") != std::string::npos;
+    CHECK(keys == 1);
+    CHECK(askBuild(s, "KEY-0123456789", "other-model", "", 0).body.find("Monday") == std::string::npos);
+    CHECK(q.body.find("search") != std::string::npos);
+  }
+  CHECK(askBuild(ASK_GEMINI, "k", "my-model", "", now).url.find("/models/my-model:streamGenerateContent?alt=sse") != std::string::npos);
+  CHECK(askBuild(ASK_OPENAI, "k", "chat-latest", "", now).body.find("reasoning") == std::string::npos);
+  CHECK(askBuild(99, "k", "", "", now).url.find("anthropic") != std::string::npos);
+
+  std::string t, why;
+  // Claude: what it says before searching is not the briefing.
+  const std::string c1 =
+      "event: message_start\r\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\r\n\r\n"
+      "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+      "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"I will search.\"}}\n\n"
+      "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"server_tool_use\",\"name\":\"web_search\"}}\n\n"
+      "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\"}}\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\n"
+      "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":[{\"title\":\"" + std::string(300000, 'x') + "\"}]}}\n\n"
+      "data: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n"
+      "data: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"secret\"}}\n\n";
+  const std::string c2 =
+      "data: {\"type\":\"content_block_delta\",\"index\":4,\"delta\":{\"type\":\"text_delta\",\"text\":\"Title: Good morning\\n# World\\n\"}}\n\n"
+      "data: {\"type\":\"content_block_delta\",\"index\":4,\"delta\":{\"type\":\"citations_delta\",\"citation\":{\"url\":\"https://x.y\"}}}\n\n"
+      "data: {\"type\":\"content_block_delta\",\"index\":5,\"delta\":{\"type\":\"text_delta\",\"text\":\"Caf\\u00e9s open.\"}}\n\n";
+  auto stop = [](const char* r) { return std::string("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"") + r + "\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"; };
+  CHECK(answer(ASK_CLAUDE, c1 + c2 + stop("end_turn"), t, why, 1400));
+  SAME(t, "Title: Good morning\n# World\nCaf\xC3\xA9s open.");
+  Briefing b;
+  CHECK(briefingFromAnswer(t, b)); SAME(b.title, "Good morning"); CHECK(b.sections.size() == 1); SAME(b.sections[0].heading, "World");
+  CHECK(!answer(ASK_CLAUDE, c1 + stop("refusal"), t, why)); SAME(why, "Claude declined to write it");
+  CHECK(!answer(ASK_CLAUDE, c2 + stop("pause_turn"), t, why));
+  CHECK(!answer(ASK_CLAUDE, c1 + c2, t, why)); SAME(why, "the answer from Claude broke off");
+  CHECK(!answer(ASK_CLAUDE, c1 + stop("end_turn"), t, why)); SAME(why, "Claude sent no text");
+  CHECK(!answer(ASK_CLAUDE, "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded.\"}}\n\n", t, why)); SAME(why, "Claude says: Overloaded");
+
+  // ChatGPT and Grok speak the same way.
+  const std::string o1 =
+      "data: {\"type\":\"response.created\",\"response\":{\"status\":\"in_progress\"}}\n\n"
+      "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\"}}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Looking.\"}\n\n"
+      "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"web_search_call\"}}\n\n"
+      "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\"}}\n\n"
+      "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Title: A\\n\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"News.\"}\n\n";
+  for (int s : {ASK_OPENAI, ASK_GROK}) {
+    CHECK(answer(s, o1 + "data: {\"type\":\"response.completed\",\"response\":{\"output\":[]}}\n\n", t, why)); SAME(t, "Title: A\nNews.");
+    CHECK(answer(s, o1 + "data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"reasoning\"},{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Title: B\\n\"},{\"type\":\"output_text\",\"text\":\"Whole.\"}]}]}}", t, why));
+    SAME(t, "Title: B\nWhole.");
+    CHECK(answer(s, o1 + "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n", t, why));
+    CHECK(!answer(s, o1 + "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"content_filter\"}}}\n\n", t, why));
+    CHECK(!answer(s, o1 + "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"No credit\"}}}\n\n", t, why)); CHECK(why.find("says: No credit") != std::string::npos);
+    CHECK(!answer(s, "data: {\"type\":\"error\",\"message\":\"Too busy\"}\n\n", t, why)); CHECK(why.find("says: Too busy") != std::string::npos);
+    CHECK(!answer(s, o1, t, why)); CHECK(!answer(s, "", t, why));
+  }
+
+  const std::string g = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hidden\",\"thought\":true},{\"text\":\"Title: G\\n\"}]}}]}\r\n\r\n";
+  CHECK(answer(ASK_GEMINI, g + "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"News.\"}]},\"finishReason\":\"STOP\",\"groundingMetadata\":{\"x\":1}}]}\r\n\r\n", t, why)); SAME(t, "Title: G\nNews.");
+  CHECK(!answer(ASK_GEMINI, g, t, why)); CHECK(!answer(ASK_GEMINI, g + "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n", t, why));
+  CHECK(!answer(ASK_GEMINI, "data: {\"promptFeedback\":{\"blockReason\":\"OTHER\"}}\n\n", t, why)); SAME(why, "Gemini declined to write it");
+
+  SAME(askProblem(ASK_CLAUDE, 401, "{\"type\":\"error\",\"error\":{\"message\":\"invalid x-api-key\"}}", ""), "Claude did not accept the key");
+  SAME(askProblem(ASK_OPENAI, 404, "", "gpt-0"), "ChatGPT does not know the model \"gpt-0\"");
+  SAME(askProblem(ASK_CLAUDE, 400, "{\"error\":{\"message\":\"Your credit balance is too low.\"}}", ""), "Claude says: Your credit balance is too low");
+  SAME(askProblem(ASK_GROK, 400, "{\"code\":\"x\",\"error\":\"Bad thing\"}", ""), "Grok says: Bad thing");
+  SAME(askProblem(ASK_GEMINI, 403, "[{\"error\":{\"message\":\"Not enabled\"}}]", ""), "Gemini says: Not enabled");
+  SAME(askProblem(ASK_OPENAI, 429, "", ""), "the limit or the credit of the key for ChatGPT is used up");
+  SAME(askProblem(ASK_OPENAI, 503, "<html>", ""), "ChatGPT answered 503");
+  CHECK(askProblem(ASK_OPENAI, 400, "{\"error\":{\"message\":\"" + std::string(500, 'y') + "\"}}", "").size() < 170);
+
+  CHECK(briefingFromAnswer("Here is your briefing:\n\n**Title: Snow day**\n\n# Weather\nSnow ([cbc.ca](https://cbc.ca/x?utm=1)).\n- one", b));
+  SAME(b.title, "Snow day"); CHECK(b.sections.size() == 1); SAME(b.sections[0].text, "Snow (cbc.ca).\n\xE2\x80\xA2 one");
+  CHECK(briefingFromAnswer("WORLD\nNo title here.", b)); SAME(b.title, "Briefing"); SAME(b.sections[0].heading, "WORLD");
+  CHECK(!briefingFromAnswer("Title: only this", b)); CHECK(!briefingFromAnswer("", b));
+  CHECK(briefingFromAnswer("Title: Long\n" + std::string(40000, 'z') + "\nend", b));
+}
+
+static void agents() {
+  std::string news;
+  McpTools tools = {"1.3.3",
+                    [&](const std::string& j, std::string& said) {
+                      Briefing b;
+                      if (!briefingParse(j, b, said)) return false;
+                      news = b.title + "|" + b.from + "|" + b.sections[0].text;
+                      said = "It is on the reader.";
+                      return true;
+                    },
+                    [] { return std::string("Fine."); }};
+  auto old = [&](const std::string& body, const std::string& version = "") { return mcpAnswer({body, version, "", ""}, tools); };
+  JsonDocument d;
+  auto read = [&](const McpReply& r) { d.clear(); CHECK(!deserializeJson(d, r.body)); return r.code; };
+
+  // Older agents start with a handshake.
+  CHECK(read(old("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"x\"}}}")) == 200);
+  CHECK(d["id"] == 0); CHECK(d["result"]["protocolVersion"] == "2025-06-18"); CHECK(d["result"]["serverInfo"]["name"] == "ezread"); CHECK(d["result"]["capabilities"]["tools"].is<JsonObject>());
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"1999-01-01\"}}")); CHECK(d["result"]["protocolVersion"] == "2025-11-25");
+  const McpReply notice = old("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "2025-06-18"); CHECK(notice.code == 202); CHECK(notice.body.empty());
+  CHECK(read(old("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/list\"}", "2025-11-25")) == 200);
+  CHECK(d["id"] == "a"); CHECK(d["result"]["tools"].size() == 2); CHECK(d["result"]["resultType"].isNull());
+  for (JsonObjectConst t : d["result"]["tools"].as<JsonArrayConst>()) { CHECK(t["inputSchema"]["type"] == "object"); CHECK(t["inputSchema"]["properties"].is<JsonObjectConst>()); CHECK(t["description"].is<const char*>()); }
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")); CHECK(d["result"].is<JsonObject>());
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"send_news\",\"arguments\":{\"title\":\"Hi\",\"from\":\"Agent\",\"text\":\"Text.\"}}}"));
+  SAME(news, "Hi|Agent|Text."); CHECK(d["result"]["isError"] == false); CHECK(d["result"]["content"][0]["text"] == "It is on the reader.");
+  news = "";
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"send_news\",\"arguments\":{\"title\":\"Hi\"}}}")); CHECK(d["result"]["isError"] == true); SAME(news, "");
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"send_news\"}}")); CHECK(d["result"]["isError"] == true);
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"reader_status\",\"arguments\":{}}}")); CHECK(d["result"]["content"][0]["text"] == "Fine.");
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"format_card\"}}")); CHECK(d["error"]["code"] == -32602);
+  read(old("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"resources/list\"}")); CHECK(d["error"]["code"] == -32601);
+  CHECK(read(old("{")) == 400); CHECK(d["error"]["code"] == -32700); CHECK(read(old("[]")) == 400); CHECK(read(old("")) == 400); CHECK(read(old("{\"id\":1}")) == 400);
+
+  // Agents since July 2026 say their version with every request.
+  auto body = [](const std::string& method, const std::string& more = "", const std::string& v = "2026-07-28") {
+    return "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"" + method + "\",\"params\":{" + more + "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"" + v + "\"}}}";
+  };
+  CHECK(read(mcpAnswer({body("server/discover"), "2026-07-28", "server/discover", ""}, tools)) == 200);
+  CHECK(d["result"]["resultType"] == "complete"); CHECK(d["result"]["supportedVersions"][0] == "2026-07-28"); CHECK(d["result"]["cacheScope"] == "private"); CHECK(d["result"]["ttlMs"].is<int>());
+  CHECK(d["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"] == "1.3.3");
+  read(mcpAnswer({body("tools/list"), "2026-07-28", "tools/list", ""}, tools)); CHECK(d["result"]["tools"].size() == 2); CHECK(d["result"]["ttlMs"].is<int>()); CHECK(d["result"]["resultType"] == "complete");
+  read(mcpAnswer({body("tools/call", "\"name\":\"send_news\",\"arguments\":{\"title\":\"New\",\"text\":\"T\"},"), "2026-07-28", "tools/call", "send_news"}, tools)); SAME(news, "New||T"); CHECK(d["result"]["resultType"] == "complete");
+  news = "";
+  CHECK(read(mcpAnswer({body("tools/call", "\"name\":\"send_news\",\"arguments\":{\"title\":\"New\",\"text\":\"T\"},"), "2026-07-28", "tools/call", "reader_status"}, tools)) == 400); CHECK(d["error"]["code"] == -32020); SAME(news, "");
+  CHECK(read(mcpAnswer({body("tools/list"), "2026-07-28", "tools/call", ""}, tools)) == 400); CHECK(d["error"]["code"] == -32020);
+  CHECK(read(mcpAnswer({body("tools/list"), "", "tools/list", ""}, tools)) == 400); CHECK(d["error"]["code"] == -32020);
+  CHECK(read(mcpAnswer({body("tools/list", "", "2030-01-01"), "2030-01-01", "tools/list", ""}, tools)) == 400); CHECK(d["error"]["code"] == -32022); CHECK(d["error"]["data"]["supported"].size() == 4);
+  CHECK(read(old("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", "2030-01-01")) == 400); CHECK(d["error"]["code"] == -32022);
+  CHECK(read(mcpAnswer({body("initialize"), "2026-07-28", "initialize", ""}, tools)) == 404); CHECK(d["error"]["code"] == -32601);
+}
+
 int main() {
-  versions(); times(); waking(); briefings(); mailbox(); doors();
+  versions(); times(); waking(); briefings(); mailbox(); doors(); chunks(); asking(); agents();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

@@ -7,17 +7,24 @@ static const char kPortalPage[] PROGMEM = R"HTML(<!doctype html>
 <style>
 :root{--paper:#f6f3ec;--ink:#1c1b19;--soft:#6b675f;--line:#d8d2c4;--accent:#9b2c2c}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
+.row:has([type=radio]:not(:checked))+.sub2{display:none}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:640px;margin:0 auto;padding:28px 20px 60px}
 h1{font:700 2.4rem/1 Georgia,"Times New Roman",serif;margin:0 0 4px;letter-spacing:.5px}
 h2{font:700 1.2rem Georgia,serif;margin:32px 0 10px}
 .sub{color:var(--soft);margin:0 0 24px}
-.drop{border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;background:#fffdf8;cursor:pointer}
+.drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;background:#fffdf8;cursor:pointer}
 .drop.on{border-color:var(--accent)}
 .drop b{display:block;font:700 1.1rem Georgia,serif;margin-bottom:4px}
 .btn{display:inline-block;margin-top:12px;background:var(--ink);color:var(--paper);border:0;border-radius:8px;padding:10px 18px;font-size:1rem;cursor:pointer}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
-input[type=text],input[type=password]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fffdf8;font-size:1rem;margin:4px 0 10px}
+input[type=text],input[type=password],select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fffdf8;font-size:1rem;margin:4px 0 10px;color:inherit;font-family:inherit}
+select{appearance:none;-webkit-appearance:none;background:#fffdf8 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236b675f' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center}
+textarea{min-height:112px;resize:vertical}
+pre{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+.now{display:flex;gap:12px;align-items:baseline;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:14px}
+.now b{flex:1;overflow-wrap:anywhere}
 ul{list-style:none;padding:0;margin:0}
 li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 li .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -45,43 +52,51 @@ footer{margin-top:40px;color:var(--soft);font-size:.85rem}
 <h2>On the reader</h2>
 <p class="msg" id="space"></p>
 <ul id="books"><li class="msg">Loading…</li></ul>
-<h2>Home Wi-Fi</h2>
-<p class="msg">Needed for news and updates. While this page is open you can also send books through this network. Pages opened that way ask for the 4-digit code shown on the reader (user name: ezread).</p>
-<form id="wifi"><input type="text" name="ssid" id="ssid" placeholder="Network name" autocomplete="off">
-<input type="password" name="pass" placeholder="Password">
-<button class="btn ghost" type="submit">Save</button> <span class="msg" id="wmsg"></span></form>
 <h2>News from AI apps</h2>
-<p class="msg">EZREAD wakes up once a day, collects your briefing over your home Wi-Fi and shows it on the sleep screen.</p>
+<p class="msg">EZREAD wakes up once a day, gets your briefing over your home Wi-Fi and shows it on the sleep screen.</p>
 <form id="setup">
 <label class="row"><input type="radio" name="source" value="0"> Off</label>
+<label class="row"><input type="radio" name="source" value="3"> Ask an AI directly</label>
+<div class="sub2" id="ask"><p class="msg">No email and no other app: EZREAD asks once a day, with your own API key, and the AI searches the web and writes the briefing.</p>
+<select id="service" aria-label="AI service"></select>
+<input type="password" id="askKey" placeholder="API key" autocomplete="off">
+<textarea id="askWhat" maxlength="1500" aria-label="What to write about" placeholder="What do you want to read about? For example: world news, robotics, and the weather in my city. Empty: world, technology and AI news."></textarea>
+<input type="text" id="askModel" autocomplete="off" autocapitalize="off" aria-label="Model">
+<p class="msg">The service charges your key for each briefing, often between a few cents and 30 cents. A smaller model costs less. Set a spending limit there. The key stays on the reader and is never shown again.</p></div>
 <label class="row"><input type="radio" name="source" value="1"> From a private mailbox</label>
 <div class="sub2"><p class="msg">Let ChatGPT, Grok or Claude mail the briefing to this address. The subject becomes the title.</p>
 <p class="copy"><code id="mail"></code><button type="button" class="link" data-copy="mail">Copy</button></p>
-<p class="msg">Apps that can call a web address can post to:</p>
+<p class="msg">Apps and automations that can call a web address need no email. They post the text to:</p>
 <p class="copy"><code id="box"></code><button type="button" class="link" data-copy="box">Copy</button></p>
 <p class="msg">The mailbox is kept by the free service ntfy.sh for 12 hours. Whoever knows the address can read it and write to it, so don't share it and leave private matters out.</p></div>
 <label class="row"><input type="radio" name="source" value="2"> From my own web address</label>
 <div class="sub2"><input type="text" name="url" id="url" placeholder="https://example.com/briefing.json" autocomplete="off" autocapitalize="off">
 <input type="password" name="urlKey" id="urlKey" placeholder="Key, if it needs one" autocomplete="off"></div>
-<label class="row">Collect it at <input type="time" id="time" required></label>
+<label class="row">Get it at <input type="time" id="time" required></label>
 <label class="row"><input type="checkbox" id="listen"> On the charger, also take news sent straight to the reader</label>
-<div class="sub2"><p class="msg">For apps on your home network. They post to http://ezread.local/api/news with this key:</p>
+<div class="sub2"><p class="msg">For AI agents and apps on your home network, also while this page is open. Agents that speak MCP, like Claude Code, Codex or Cursor, use http://ezread.local/mcp, other programs post to http://ezread.local/api/news. Both need this key:</p>
 <p class="copy"><code id="key"></code><button type="button" class="link" data-copy="key">Copy</button></p></div>
-<h2>Updates</h2>
-<label class="row"><input type="checkbox" id="auto"> Look for a new version once a day and install it while EZREAD sleeps</label>
+<h2>Auto update</h2>
+<label class="row"><input type="checkbox" id="auto"> <span id="autoState">On</span>: look for a new version once a day and install it while EZREAD sleeps</label>
 <button class="btn ghost" type="submit">Save</button> <button class="link" type="button" id="renew">New address and key</button> <span class="msg" id="smsg"></span>
 </form>
+<h2 id="wifi">Wi-Fi</h2>
+<p class="now" id="wnow" hidden><b id="wname"></b><button type="button" class="link" id="wchange">Change Wi-Fi</button></p>
+<form id="wform"><p class="msg">With your home Wi-Fi saved, EZREAD shows a code that opens this page straight away, and gets news and updates.</p>
+<input type="text" name="ssid" id="ssid" placeholder="Network name" autocomplete="off" autocapitalize="off" aria-label="Network name">
+<input type="password" name="pass" placeholder="Password" autocomplete="off" aria-label="Password">
+<button class="btn ghost" type="submit">Join</button></form>
+<p class="msg" id="wmsg" role="status"></p>
 <footer id="ver"></footer>
 </main><script>
 const $=s=>document.querySelector(s);
-function size(b){return b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB'}
+function size(b){return b>1e9?(b/1e9).toFixed(1)+' GB':b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB'}
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 async function load(){
  try{const r=await fetch('/api/info');const j=await r.json();
  $('#space').textContent=size(j.free)+' free of '+size(j.total);
  $('#ver').textContent=j.name+' '+j.version;
- if(j.ssid&&!$('#ssid').value)$('#ssid').value=j.ssid;
- if(j.home)$('#wmsg').textContent=j.home;
+ wifi(j);
  const ul=$('#books');ul.innerHTML='';
  if(!j.books.length)ul.innerHTML='<li class="msg">No books yet.</li>';
  for(const b of j.books){const li=document.createElement('li');
@@ -112,8 +127,28 @@ const d=$('#drop');
 d.ondragover=e=>{e.preventDefault();d.classList.add('on')};
 d.ondragleave=()=>d.classList.remove('on');
 d.ondrop=e=>{e.preventDefault();d.classList.remove('on');add(e.dataTransfer.files)};
-$('#wifi').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/wifi',{method:'POST',body:new FormData(e.target)});
- $('#wmsg').textContent=r.ok?'Saved. Joining…':'Could not save.';setTimeout(load,6000)};
+// Wi-Fi: the saved network with a button to change it, or the form.
+let shown=false;
+function wifi(j){
+ const f=$('#wform'),n=$('#wnow');
+ if(!shown){shown=true;f.hidden=!!j.ssid&&!j.change;n.hidden=!j.ssid;
+  if(j.change)$('#wifi').scrollIntoView()}
+ $('#wname').textContent=j.ssid+(j.home==='up'?'':' (not joined)');n.hidden=!j.ssid;
+ $('#wmsg').textContent=j.home==='joining'?'Joining '+j.joining+'…':j.note?j.note+(j.home==='up'&&j.ssid?' EZREAD is still on '+j.ssid+'.':''):'';
+ $('#wmsg').className=j.note&&j.home!=='joining'?'msg err':'msg'}
+$('#wchange').onclick=()=>{$('#wform').hidden=!$('#wform').hidden;if(!$('#wform').hidden)$('#ssid').focus()};
+$('#wform').onsubmit=async e=>{e.preventDefault();const want=$('#ssid').value.trim(),m=$('#wmsg');
+ if(!want&&!confirm('Forget the saved Wi-Fi? News and updates stop.'))return;
+ const r=await fetch('/api/wifi',{method:'POST',body:new FormData(e.target)});
+ m.className='msg';m.textContent=r.ok?'Joining '+want+'… Look at the reader: it shows a new code when it is there.':'Could not save.';
+ if(!r.ok||!want){load();return}
+ for(let i=0;i<25;i++){await new Promise(q=>setTimeout(q,2500));let j;
+  try{j=await(await fetch('/api/info',{signal:AbortSignal.timeout(4000)})).json()}catch(x){continue}
+  if(j.home==='joining')continue;
+  wifi(j);
+  if(j.ssid===want&&j.home==='up'){$('#wform').hidden=true;e.target.reset();m.textContent='Joined '+want+'. Put your phone on '+want+' too and scan the new code on the reader.'}
+  return}
+ m.textContent='The reader has left this network. Look at its screen, and scan the code there.'};
 // The time zone as the reader needs it, worked out from the phone's own clock.
 function zone(){
  const y=new Date().getFullYear(),off=d=>-d.getTimezoneOffset();
@@ -137,12 +172,19 @@ function fill(j){for(const r of document.querySelectorAll('[name=source]'))r.che
  $('#mail').textContent=j.mail;$('#box').textContent=j.box;$('#key').textContent=j.key;$('#url').value=j.url;
  $('#urlKey').value='';$('#urlKey').placeholder=j.urlKey?'Key is saved':'Key, if it needs one';
  $('#time').value=String(Math.floor(j.minute/60)).padStart(2,'0')+':'+String(j.minute%60).padStart(2,'0');
- $('#listen').checked=j.listen;$('#auto').checked=j.autoUpdate;
- return j.home?'':' Save your home Wi-Fi above too.'}
+ $('#listen').checked=j.listen;$('#auto').checked=j.autoUpdate;auto();
+ services=j.services;$('#service').innerHTML=services.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join('');
+ $('#service').value=j.service;$('#askWhat').value=j.askWhat;$('#askModel').value=j.askModel;$('#askKey').value='';saved=j.askKey?j.service:-1;service();
+ return j.home?'':' Save your home Wi-Fi below too.'}
+let services=[],saved=-1;
+const auto=()=>{$('#autoState').textContent=$('#auto').checked?'On':'Off'};
+$('#auto').onchange=auto;
+const service=()=>{const i=+$('#service').value,x=services[i];$('#askKey').placeholder=saved===i?'Key is saved':'API key for '+x.name;$('#askModel').placeholder='Model: '+x.model};
+$('#service').onchange=()=>{$('#askModel').value='';service()};
 fetch('/api/setup').then(r=>r.json()).then(fill).catch(()=>{});
 async function setup(renew){const [h,m]=$('#time').value.split(':');
  const r=await fetch('/api/setup',{method:'POST',body:form({source:document.querySelector('[name=source]:checked').value,minute:h*60+ +m,url:$('#url').value,
-  urlKey:$('#urlKey').value,listen:$('#listen').checked?1:0,autoUpdate:$('#auto').checked?1:0,renew:renew?1:0})});
+  urlKey:$('#urlKey').value,service:$('#service').value,askKey:$('#askKey').value,askWhat:$('#askWhat').value,askModel:$('#askModel').value,listen:$('#listen').checked?1:0,autoUpdate:$('#auto').checked?1:0,renew:renew?1:0})});
  const j=await r.json();$('#smsg').textContent=r.ok?(renew?'Done. The old address and key no longer work.':'Saved.')+fill(j):j.error}
 $('#setup').onsubmit=e=>{e.preventDefault();setup(false)};
 $('#renew').onclick=()=>{if(confirm('Make a new mail address and key? Apps that use the old ones stop working.'))setup(true)};

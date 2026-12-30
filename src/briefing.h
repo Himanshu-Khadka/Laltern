@@ -29,6 +29,8 @@ bool briefingParse(const std::string& body, Briefing& out, std::string& why, siz
 // Turns a plain message into sections. A heading is a short line in capitals,
 // or one that starts with # or ends with a colon.
 void briefingFromText(const std::string& text, Briefing& out);
+// The answer of an AI that was asked for a briefing: "Title: ..." first.
+bool briefingFromAnswer(const std::string& text, Briefing& out);
 
 // The form kept on the memory card.
 std::string briefingToJson(const Briefing& b);

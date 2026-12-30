@@ -1,6 +1,7 @@
 #include "news.h"
 #include <SD_MMC.h>
 #include <algorithm>
+#include "ask.h"
 #include "library.h"
 #include "settings.h"
 
@@ -17,6 +18,7 @@ RTC_DATA_ATTR static int tries = 0;
 
 bool newsOn() {
   if (settings.homeSsid.isEmpty()) return false;
+  if (settings.newsSource == NEWS_ASK) return settings.askKey.length() > 0;
   return settings.newsSource == NEWS_MAILBOX || (settings.newsSource == NEWS_ADDRESS && settings.newsUrl.length());
 }
 
@@ -159,16 +161,68 @@ static bool fetchAddress(int& count, String& why, StopFn stop) {
   return true;
 }
 
-bool newsFetch(int& count, String& why, StopFn stop) {
+// asked: the question went out, so it may cost money to ask again.
+static bool fetchAnswer(int& count, String& why, StopFn stop, bool& asked) {
+  const int service = settings.askService;
+  const std::string model = settings.askModel.c_str();
+  const time_t now = time(nullptr);
+  const AskRequest q = askBuild(service, settings.askKey.c_str(), model, settings.askWhat.c_str(), clockKnown(now) ? now : 0);
+  AskReader answer(service);
+  Download d;
+  d.maxSize = 4 * 1024 * 1024;
+  d.idleMs = 120000;  // searching and thinking can be silent for a while
+  d.totalMs = 300000;
+  d.stop = stop;
+  d.post = q.body.c_str();
+  for (const auto& h : q.headers) d.headers.push_back({h.first.c_str(), h.second.c_str()});
+  d.take = [&](const uint8_t* p, size_t n, uint32_t) {
+    answer.feed((const char*)p, n);
+    d.enough = answer.finished();
+    return !d.enough;
+  };
+  const bool got = netGet(q.url.c_str(), d, why);
+  // An answer that says no costs nothing.
+  asked = d.sent && (d.code == 200 || d.code == 0);
+  if (!got) {
+    if (d.code && d.code != 200) why = askProblem(service, d.code, d.error.c_str(), model).c_str();
+    return false;
+  }
+  std::string text, bad;
+  Briefing b;
+  if (!answer.result(text, bad)) { why = bad.c_str(); return false; }
+  if (!briefingFromAnswer(text, b)) { why = String(askInfo(service).name) + " sent no text"; return false; }
+  b.from = askInfo(service).name;
+  newsAccept(b);
+  count = 1;
+  return true;
+}
+
+bool newsFetch(int& count, String& why, StopFn stop, bool byHand) {
   count = 0;
+  bool asked = false;
   bool ok = netUp(30000, why, stop);
-  if (ok) ok = settings.newsSource == NEWS_ADDRESS ? fetchAddress(count, why, stop) : fetchMailbox(count, why, stop);
+  if (ok && settings.newsSource == NEWS_ASK) {
+    // After an empty battery the time is not known. Learn it first, so that
+    // the question isn't asked at any odd hour.
+    if (!clockKnown(time(nullptr)) && !netGetTime(String("https://") + askInfo(settings.askService).host + "/")) {
+      why = "the time could not be found out";
+      ok = false;
+    } else if (!byHand && !newsDue(wakePlan(), time(nullptr))) {
+      return true;
+    } else {
+      ok = fetchAnswer(count, why, stop, asked);
+    }
+  } else if (ok) {
+    ok = settings.newsSource == NEWS_ADDRESS ? fetchAddress(count, why, stop) : fetchMailbox(count, why, stop);
+  }
   if (count > 0) {
     settings.newsAt = (uint32_t)time(nullptr);
     settingsSave();
   } else if (!(stop && stop())) {
     WakePlan& p = wakePlan();
     newsTried(p, time(nullptr));
+    // At most one more paid question today, two hours from now.
+    while (asked && !byHand && p.newsTries < 3) newsTried(p, time(nullptr));
     triedAt = p.newsTriedAt;
     tries = p.newsTries;
   }

@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum NewsSource { NEWS_OFF, NEWS_MAILBOX, NEWS_ADDRESS };
+enum NewsSource { NEWS_OFF, NEWS_MAILBOX, NEWS_ADDRESS, NEWS_ASK };
 
 struct Settings {
   int textSize = 1;       // 0..3
@@ -24,6 +24,8 @@ struct Settings {
   int newsMinute = 7 * 60;    // when to fetch it, minutes after midnight
   String newsBox;             // name of the private mailbox at ntfy.sh
   String newsUrl, newsUrlKey; // or an address of the owner's own
+  int askService = 0;         // or an AI, asked with the owner's own API key (see ask.h)
+  String askKey, askModel, askWhat;
   String newsKey;             // lets apps send news straight to the reader
   bool newsListen = false;    // take news straight from apps while on the charger
   uint32_t newsAt = 0;        // when the last briefing came in
@@ -39,3 +41,5 @@ void settingsSave();
 void settingsNewMailbox();
 void settingsNewKey();
 void settingsApplyTimeZone();
+// Only random enough while Wi-Fi is on, or with bootloader_random_enable().
+String randomString(const char* alphabet, int n);

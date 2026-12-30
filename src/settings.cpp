@@ -2,11 +2,12 @@
 #include <Preferences.h>
 #include <bootloader_random.h>
 #include <esp_random.h>
+#include "ask.h"
 
 Settings settings;
 static Preferences prefs;
 
-static String randomString(const char* alphabet, int n) {
+String randomString(const char* alphabet, int n) {
   String s;
   const int len = strlen(alphabet);
   for (int i = 0; i < n; i++) s += alphabet[esp_random() % len];
@@ -47,6 +48,10 @@ void settingsLoad() {
   settings.newsBox = prefs.getString("nbox", "");
   settings.newsUrl = prefs.getString("nurl", "");
   settings.newsUrlKey = prefs.getString("nurlkey", "");
+  settings.askService = prefs.getInt("aserv", 0);
+  settings.askKey = prefs.getString("akey", "");
+  settings.askModel = prefs.getString("amodel", "");
+  settings.askWhat = prefs.getString("awhat", "");
   settings.newsKey = prefs.getString("nkey", "");
   settings.newsListen = prefs.getBool("nlisten", false);
   settings.newsAt = prefs.getUInt("nat", 0);
@@ -58,7 +63,8 @@ void settingsLoad() {
   if (settings.orientation < 0 || settings.orientation > 3) settings.orientation = 1;
   if (settings.refreshMode < 0 || settings.refreshMode > 1) settings.refreshMode = 0;
   if (settings.refreshEvery != 0 && (settings.refreshEvery < 2 || settings.refreshEvery > 50)) settings.refreshEvery = 8;
-  if (settings.newsSource < NEWS_OFF || settings.newsSource > NEWS_ADDRESS) settings.newsSource = NEWS_OFF;
+  if (settings.newsSource < NEWS_OFF || settings.newsSource > NEWS_ASK) settings.newsSource = NEWS_OFF;
+  if (settings.askService < 0 || settings.askService >= ASK_COUNT) settings.askService = 0;
   if (settings.newsMinute < 0 || settings.newsMinute > 1439) settings.newsMinute = 7 * 60;
   settingsApplyTimeZone();
   bool changed = migrate;
@@ -101,6 +107,10 @@ void settingsSave() {
   prefs.putString("nbox", settings.newsBox);
   prefs.putString("nurl", settings.newsUrl);
   prefs.putString("nurlkey", settings.newsUrlKey);
+  prefs.putInt("aserv", settings.askService);
+  prefs.putString("akey", settings.askKey);
+  prefs.putString("amodel", settings.askModel);
+  prefs.putString("awhat", settings.askWhat);
   prefs.putString("nkey", settings.newsKey);
   prefs.putBool("nlisten", settings.newsListen);
   prefs.putUInt("nat", settings.newsAt);

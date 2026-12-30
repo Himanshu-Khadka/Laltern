@@ -5,13 +5,13 @@ EZREAD is e-book reader firmware for the **Waveshare ESP32-S3-ePaper-3.97** boar
 slot and battery charger). It reads **EPUB** and **TXT** books from the memory
 card, remembers your place in every book, keeps bookmarks, and lets you send
 books from a phone or laptop over Wi-Fi. It updates itself from this
-repository, and AI apps such as ChatGPT, Grok and Claude can send it a daily
-news briefing.
+repository, and ChatGPT, Grok, Claude, Gemini or an AI agent on your home
+network can give it a daily news briefing.
 
-> Status: version 1.3 adds updates from GitHub and news from AI apps. Both were
-> tested on a computer and on a simulated ESP32-S3, including damaged
-> downloads and versions that crash. They have not been run on the board yet.
-> See "Not yet checked on hardware" below.
+> Status: version 1.3 adds updates from GitHub, news from AI and a code that
+> opens the page for sending books. All of it was tested on a computer and on
+> a simulated ESP32-S3, including damaged downloads and versions that crash.
+> See "Not yet checked on hardware" below for what was not.
 
 ## Install EZREAD over USB
 
@@ -56,7 +56,7 @@ while you read. By itself it only installs with the battery at 40% or more, or
 on USB power.
 
 - **By hand**: Settings → Firmware update, then centre.
-- **Off**: Settings → Update by itself.
+- **On or off**: Settings → Auto update.
 
 What keeps an update safe:
 
@@ -78,26 +78,74 @@ within about a day. So only push to `main` what you would put on every reader.
 A build from your own computer is numbered `1.3.0`, so it is replaced by the
 newest release too unless you switch updates off.
 
-## News from AI apps
+## News from AI
 
-EZREAD wakes up once a day, collects your briefing over your home Wi-Fi, shows
-it on the sleep screen and sleeps on. Press down to read on, or open **News**
-at the top of the library. Up and down turn pages and go to older briefings;
-the last 20 are kept on the memory card.
+EZREAD wakes up once a day, gets your briefing over your home Wi-Fi, shows it
+on the sleep screen and sleeps on. Press down to read on, or open **News** at
+the top of the library. Up and down turn pages and go to older briefings; the
+last 20 are kept on the memory card.
+
+There are four ways, all set up on the Wi-Fi page (see "Sending books over
+Wi-Fi") under **News from AI apps**. Save your home Wi-Fi first.
+
+| Way | You need | Email |
+|---|---|---|
+| Ask an AI directly | An API key from Anthropic, OpenAI, xAI or Google | No |
+| Private mailbox | ChatGPT, Grok or Claude with a scheduled task, or any app that can call a web address | Only for the AI apps |
+| Your own web address | A place that serves the text | No |
+| Straight to the reader | An AI agent or program on your home network, and the reader on the charger or its Wi-Fi page open | No |
+
+If nothing is there at the set time, EZREAD looks again after 15 minutes, 45
+minutes and 2 hours.
+
+### Ask an AI directly
+
+EZREAD asks the AI itself: once a day it sends your question, the AI searches
+the web and writes the briefing, and EZREAD shows it.
+
+1. Make an API key at the service: Claude (platform.claude.com), ChatGPT
+   (platform.openai.com), Grok (console.x.ai) or Gemini (aistudio.google.com).
+   A chat subscription such as Claude Pro or ChatGPT Plus does not include one.
+2. On the Wi-Fi page choose **Ask an AI directly**, pick the service, paste the
+   key and say what you want to read about. Set the time and press Save.
+3. Open **News** on the reader and press centre to try it right away.
+
+Good to know:
+
+- The service charges your key for every briefing. By our estimate that is
+  between a few cents and 30 cents, depending on the model and on how much it
+  searches. Set a spending limit at the service. You can type a smaller, cheaper
+  model in the model field; left empty, EZREAD uses `claude-sonnet-5-6`,
+  `gpt-6.2-sol`, `grok-4.7` or `gemini-3.8-flash`. Gemini only searches the
+  web with a paid key.
+- EZREAD asks at the time you set, and when you press centre in News. If an
+  answer breaks off it asks once more two hours later, not again that day.
+- The key is kept in the reader's memory, not on the card, and the page never
+  shows it again. It only goes to the service it belongs to, over a connection
+  whose certificate is checked. On the way from your phone to the reader it
+  crosses your home Wi-Fi unprotected; to avoid that, paste it while your phone
+  is on EZREAD's own network (press centre on the Wi-Fi screen).
+
+### Private mailbox
 
 A sleeping reader can't be reached from the internet, so the AI app leaves the
 briefing in a mailbox and EZREAD picks it up there.
 
-### Set it up on the reader
-
-1. Open **Settings → Send books over Wi-Fi** and open the page on your phone.
-2. Save your **home Wi-Fi**.
-3. Under **News from AI apps** choose **From a private mailbox**, set the time,
-   and copy the mail address (`ntfy-ezread-…@ntfy.sh`). Press Save.
-4. Send a short test mail to that address yourself, then open **News** on the
+1. On the Wi-Fi page choose **From a private mailbox**, set the time, and copy
+   the mail address (`ntfy-ezread-…@ntfy.sh`). Press Save.
+2. Send a short test mail to that address yourself, then open **News** on the
    reader and press centre. If it shows up, the reader is ready.
 
-### Set it up in the AI app
+**Without email:** the page also shows a web address for the same mailbox.
+Anything that can call a web address (Zapier, Make, n8n, a phone shortcut, a
+script) posts the text there:
+
+```
+curl -H "Title: Morning briefing" -d "WORLD
+One or two sentences." https://ntfy.sh/ezread-YOUR-MAILBOX
+```
+
+**With an AI app that sends mail:**
 
 Give the app this task, and let it run at least 30 minutes before the time you
 chose on the reader:
@@ -120,7 +168,7 @@ chose on the reader:
 These steps were checked against the apps' help pages in December 2026. Menus
 change, so look for the same words if something moved.
 
-### Good to know
+Good to know:
 
 - The mailbox is run by [ntfy.sh](https://ntfy.sh), a free service that needs no
   account. It keeps a message for 12 hours and cuts it after about 4,000 characters.
@@ -131,18 +179,32 @@ change, so look for the same words if something moved.
 - Everything is shown as plain text. EZREAD never opens links or runs anything
   from a message. Emoji are left out. The fonts cover English and other Western
   European languages; letters from other scripts show as `?`.
-- If nothing is there at the set time, EZREAD looks again after 15 minutes, 45
-  minutes and 2 hours.
 
-### For developers
+### Agents and programs on your home network
+
+While the Wi-Fi page is open on the reader, or all the time on the charger if
+you switch that on, agents and programs on your home network can send news
+straight to it. The key is on the Wi-Fi page.
+
+**AI agents** use EZREAD as an MCP server at `http://ezread.local/mcp`. It has
+two tools: `send_news` puts a text on the screen, `reader_status` tells the
+version, battery, number of books and newest briefing. For Claude Code:
+
+```
+claude mcp add --transport http ezread http://ezread.local/mcp \
+  --header "Authorization: Bearer YOUR-KEY"
+```
+
+In Codex, Cursor, VS Code and others, add the same address and header to the list
+of MCP servers. Then say, for example, "send me a summary of today's changes on
+EZREAD". Agents that run in the cloud, like the chat apps on a phone, can't
+reach your home network; use one of the other ways for them.
 
 **Your own address.** Choose **From my own web address** and EZREAD fetches that
 address once a day: `https://` anywhere, `http://` only inside your home
 network. A key, if you set one, is sent as `Authorization: Bearer <key>`.
 
-**Straight to the reader.** While the Wi-Fi page is open on the reader, or all
-the time on the charger if you switch that on, programs on your home network
-can post to it. The key is on the Wi-Fi page:
+**Straight to the reader.** Programs post to it with the same key:
 
 ```
 curl http://ezread.local/api/news \
@@ -155,7 +217,7 @@ curl http://ezread.local/api/news \
 The answer is `{"ok":true,"saved":true}`, 401 for a wrong key, or 400 with the
 reason in `error`. `GET /api/news` with the key tests the connection.
 
-All three ways take the same JSON or plain text, up to 16 KB:
+All these ways take the same JSON or plain text, up to 16 KB:
 
 | Field | Meaning |
 |---|---|
@@ -202,22 +264,32 @@ and choose **Bookmarks** to jump to one (hold centre there to delete it).
 
 ## Sending books over Wi-Fi
 
+The first time:
+
 1. Open **Settings → Send books over Wi-Fi**.
 2. The screen shows a Wi-Fi network called `EZREAD-XXXX` with its password and
    a QR code. Join it on your phone (scan the code with the camera) or laptop.
 3. Open **http://192.168.4.1** (many phones open it by themselves). Choose or
    drop EPUB and TXT files; they are saved to `books/` on the card. You can
    also see and delete books there.
-4. Press **BOOT** on EZREAD when you are done. New books appear in the library.
+4. At the end of the page, type your home Wi-Fi and press Join.
 
-Optional: on that page, save your home Wi-Fi. While the portal is open, EZREAD
-then also joins your home network and shows its address there, so you can
-upload without switching networks. Pages opened through the home network ask
-for user name `ezread` and the 4-digit code shown on the screen and in
-**About EZREAD**. After 20 wrong codes it stops answering there until you open
-the page on the reader again. Otherwise Wi-Fi is only on for the daily news and
-update check, and on the charger if you let apps send news straight to the
-reader.
+From then on EZREAD joins your home Wi-Fi by itself and shows a **QR code that
+opens the page straight away**. Your phone only has to be on the same Wi-Fi. On
+a computer, type the address under the code; it asks for user name `ezread` and
+the 4-digit code on the screen.
+
+Press **BOOT** when you are done. New books appear in the library.
+
+**Change the Wi-Fi:** press centre on that screen, or use **Change Wi-Fi** at
+the end of the page. EZREAD only keeps a new network once it has joined it;
+until then it stays with the old one and says what went wrong.
+
+The QR code holds a random pass that is made anew each time you open the
+screen, so an old picture of it opens nothing. After 20 wrong codes EZREAD
+stops answering there until you open the screen again. Otherwise Wi-Fi is only
+on for the daily news and update check, and on the charger if you let apps send
+news straight to the reader.
 
 ## Sleep, wake and battery
 
@@ -233,7 +305,8 @@ reader.
   the power button or plug in USB to switch on.
 - For news and updates EZREAD wakes by itself once a day, is online for some
   seconds and sleeps on. By calculation that costs less than 1% of the battery
-  in ten days; an update adds a little.
+  in ten days; an update adds a little, and asking an AI directly keeps it
+  online for a minute or two, about 1 to 2% in ten days.
 - When the battery is nearly empty, EZREAD saves your place and sleeps.
 
 ## Settings
@@ -251,8 +324,8 @@ reader.
   refreshes (4, 8, 16 or 32), or Never (only when you open a new screen).
   Fewer full refreshes means more faint leftover marks on the page.
 - **Sleep when idle for**: 2, 5, 10, 20, 30, 60 minutes, or Never.
-- **News**: opens the briefings, and shows when they are collected.
-- **Firmware update**, **Update by itself**: see "Updates".
+- **News**: opens the briefings, and shows when they come.
+- **Firmware update**, **Auto update** (On or Off): see "Updates".
 - **Look for new books on the card**: after copying books by hand.
 
 ## Book formats
@@ -287,7 +360,8 @@ Host tests for book import and page layout (needs g++ and zlib):
 sh test/host/run.sh path/to/book.epub path/to/book.txt
 ```
 
-Versions, wake times and news messages have their own test, and
+Versions, wake times, news messages, asking an AI and the MCP server have their
+own test, and
 `test/host/screens.sh` draws the main screens to pictures. Both need
 ArduinoJson, which the build downloads:
 
@@ -313,8 +387,11 @@ with `python3 tools/make_logo.py`.
 | `src/layout.cpp` | Justified page layout (one function measures and draws) |
 | `src/library.cpp` | Finding books on the card, saved state per book |
 | `src/portal.cpp`, `src/portal_page.h` | Wi-Fi portal and its web page |
+| `src/portal_view.cpp`, `src/radio.cpp` | Its screens, and switching between home and own Wi-Fi |
 | `src/update.cpp`, `src/release.cpp` | Updates from GitHub, the trial start and going back |
 | `src/news.cpp`, `src/briefing.cpp`, `src/briefing_view.cpp` | Collecting, reading and drawing the news |
+| `src/ask.cpp` | The question to Claude, ChatGPT, Grok or Gemini, and reading the answer |
+| `src/mcp.cpp` | The MCP server for agents on the home network |
 | `src/net.cpp` | Home Wi-Fi and downloads with checked certificates |
 | `src/schedule.cpp` | When a sleeping EZREAD wakes up |
 | `tools/release.py`, `.github/workflows/release.yml` | Publishing a new version |
@@ -339,12 +416,16 @@ but was written without the board connected:
   on the board's power button to switch back on, or on plugging in USB).
 - Light sleep between page turns on battery.
 - Updates and news over real Wi-Fi: the simulated board used a wired network
-  and stand-ins for GitHub and ntfy.sh with their own certificate.
+  and stand-ins for GitHub, ntfy.sh and the four AI services with their own
+  certificate.
+- Asking a real AI service with a real key. The questions and answers follow the
+  services' documentation of December 2026.
+- Changing the Wi-Fi on the real radio, and a real agent using the MCP server.
 - A real mail from ChatGPT, Grok or Claude through ntfy.sh.
 - Waking by the timer, how exactly the clock runs asleep, and what a day of
   news and updates takes from the battery.
-- The Wi-Fi portal on a real phone, including the sign-in page opening by
-  itself.
+- The Wi-Fi page on a real phone, including scanning the code and the sign-in
+  page opening by itself.
 
 If the screen stays blank, try lowering the SPI speed in `src/epd.cpp`.
 

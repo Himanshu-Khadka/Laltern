@@ -7,6 +7,7 @@
 #include "fonts.h"
 #include "gfx.h"
 #include "layout.h"
+#include "portal_view.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -14,7 +15,8 @@ Settings settings;
 static const char* outDir = "/tmp";
 static int rotation = 1;
 static int shot = 0;
-static const char* names[] = {"library", "bookmenu", "settings", "progress", "sleep", "off", "reader", "message", "news", "news_long1", "news_long2", "news_asleep"};
+static const char* names[] = {"library", "bookmenu", "settings", "progress", "sleep", "off", "reader", "message", "news", "news_long1", "news_long2", "news_asleep",
+                              "portal_home", "portal_joining", "portal_own", "portal_change", "portal_failed"};
 
 static void save() {
   char path[256];
@@ -110,6 +112,36 @@ int main(int argc, char** argv) {
     uiPresent(REFRESH_FULL);
   }
   uiBriefing(v, 0, "Next briefing tomorrow at 7:00 AM   Asleep. Down: read on, centre: books", pg);
+  uiPresent(REFRESH_FULL);
+
+  PortalView p;
+  p.saved = p.joined = true;
+  p.ssid = "HomeNet 5G";
+  p.url = "http://192.168.1.157";
+  p.qr = p.url + "/s/abcdefghjkmnpqrstuvw";
+  p.code = "4821";
+  p.ownName = "EZREAD-A1B2";
+  p.ownPass = "abcd2345";
+  p.ownUrl = "http://192.168.4.1";
+  p.event = "Received The Keeper & the Visitor.epub";
+  p.received = 2;
+  uiPortal(p);
+  uiPresent(REFRESH_FULL);
+  p.event = "";
+  p.joined = false;
+  p.joining = true;
+  uiPortal(p);
+  uiPresent(REFRESH_FULL);
+  p.own = true;
+  p.joining = p.saved = false;
+  uiPortal(p);
+  uiPresent(REFRESH_FULL);
+  p.saved = p.joined = true;
+  uiPortal(p);
+  uiPresent(REFRESH_FULL);
+  p.joined = false;
+  p.note = "Could not join A network with a long name. Check the name and the password.";
+  uiPortal(p);
   uiPresent(REFRESH_FULL);
   return 0;
 }

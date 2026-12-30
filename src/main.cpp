@@ -17,6 +17,7 @@
 #include <WiFi.h>
 #include <esp_system.h>
 #include <vector>
+#include "ask.h"
 #include "board.h"
 #include "briefing_view.h"
 #include "fonts.h"
@@ -248,7 +249,7 @@ static void drawSettings() {
       case S_WIFI: r.text = "Send books over Wi-Fi"; break;
       case S_NEWS: r.text = "News"; r.value = newsOn() ? clockText(settings.newsMinute).c_str() : "Off"; break;
       case S_UPDATE: r.text = "Firmware update"; r.value = EZREAD_VERSION; break;
-      case S_AUTOUPD: r.text = "Update by itself"; r.value = settings.autoUpdate ? "On" : "Off"; break;
+      case S_AUTOUPD: r.text = "Auto update"; r.value = settings.autoUpdate ? "On" : "Off"; break;
       case S_SIZE: r.text = "Text size"; r.value = pageStyleName(settings.textSize); break;
       case S_ORIENT: r.text = "Screen"; r.value = orientLabel(settings.orientation); break;
       case S_RMODE: r.text = "Page refresh"; r.value = settings.refreshMode ? "Full" : "Partial"; break;
@@ -262,51 +263,6 @@ static void drawSettings() {
     rows.push_back(r);
   }
   uiList("Settings", rows, setSel, "Centre: choose or change   BOOT: back");
-}
-
-static void drawPortal() {
-  gfxClear();
-  uiHeader("Send books over Wi-Fi");
-  const bool tall = gfxPortrait();
-  const int W = gfxWidth();
-  String qr = "WIFI:T:WPA;S:" + portalApName() + ";P:" + portalApPassword() + ";;";
-  // About 29 modules at this length; centred above the text in portrait.
-  gfxQr(qr.c_str(), tall ? (W - 29 * 6) / 2 : 36, tall ? 84 : 78, 6);
-  const int x = tall ? 36 : 290;
-  const int maxW = W - x - 24;
-  int y = tall ? 310 : 92;
-  gfxTextFit(sansb19, x, y, "1. Join this Wi-Fi on your phone or laptop", maxW);
-  y += 34;
-  gfxText(sans19, x, y, "Name:");
-  gfxText(sansb19, x + 110, y, portalApName().c_str());
-  y += 30;
-  gfxText(sans19, x, y, "Password:");
-  gfxText(sansb19, x + 110, y, portalApPassword().c_str());
-  y += 22;
-  gfxTextFit(sans16, x, y + 6, "Or scan the code with your phone's camera.", maxW);
-  y += 50;
-  gfxTextFit(sansb19, x, y, "2. Open this address in a browser", maxW);
-  y += 34;
-  gfxText(sansb24, x, y, portalApUrl().c_str());
-  y += 26;
-  gfxTextFit(sans16, x, y, "Many phones open it by themselves.", maxW);
-  y = tall ? y + 56 : 330;
-  const int lx = 36, lw = W - 72;
-  String home = portalHomeUrl();
-  if (home.length()) {
-    String l = "On your home Wi-Fi: " + home + "   code " + settings.accessCode;
-    gfxTextFit(sans19, lx, y, l.c_str(), lw);
-  } else {
-    String st = portalHomeStatus();
-    if (st.length()) gfxTextFit(sans19, lx, y, st.c_str(), lw);
-  }
-  String ev = portalLastEvent();
-  if (ev.length()) gfxTextFit(sansb19, lx, y + 50, ev.c_str(), lw);
-  if (portalReceived() > 0) {
-    String n = String(portalReceived()) + (portalReceived() == 1 ? " book received" : " books received");
-    gfxText(sans19, lx, y + 84, n.c_str());
-  }
-  uiFooter("BOOT: done, back to the library");
 }
 
 static void drawAbout() {
@@ -387,9 +343,9 @@ static void drawUpdate() {
     if (settings.homeSsid.isEmpty())
       body += "Updates come over your home Wi-Fi. Save it first: open Settings, choose \"Send books over Wi-Fi\", and open the page on your phone.";
     else if (settings.autoUpdate)
-      body += "EZREAD looks for a new version about once a day and installs it while it sleeps.";
+      body += "Auto update is on: EZREAD looks for a new version about once a day and installs it while it sleeps.";
     else
-      body += "EZREAD does not update by itself. You can change that in Settings.";
+      body += "Auto update is off. You can switch it on in Settings.";
   }
   uiMessage("Firmware update", body.c_str(), hint);
 }
@@ -410,7 +366,7 @@ static void draw(Refresh mode = REFRESH_AUTO) {
     case CONTENTS: drawContents(); break;
     case BOOKMARKS: drawBookmarks(); break;
     case SETTINGS: drawSettings(); break;
-    case PORTAL: drawPortal(); break;
+    case PORTAL: uiPortal(portalView()); break;
     case ABOUT: drawAbout(); break;
     case NOTICE: drawNotice(); break;
   }
@@ -533,11 +489,13 @@ static bool dailyWork(bool asleep) {
 }
 
 static void lookForNews() {
-  uiMessage("News", "Looking for news…", "BOOT: stop");
+  const bool ask = settings.newsSource == NEWS_ASK;
+  const String what = ask ? "Asking " + String(askInfo(settings.askService).name) + " for a briefing.\n\nIt searches the web first, so this can take a minute or two." : String("Looking for news…");
+  uiMessage("News", what.c_str(), "BOOT: stop");
   uiPresent(REFRESH_PARTIAL);
   int count;
   String why;
-  const bool ok = newsFetch(count, why, bootButton);
+  const bool ok = newsFetch(count, why, bootButton, true);
   if (!listenActive()) netDown();
   inputWaitRelease();
   shownScreen = -1;
@@ -817,7 +775,8 @@ static void handle(InputEvent e) {
           if (books[i].seq == 0) { libSel = (int)i + newsRows(); break; }
         break;
       }
-      return;
+      if (e.button == BTN_PRESS && e.press == PRESS_SHORT) portalToggle();
+      return;  // the loop draws what changed
     }
     case ABOUT:
       if (e.button == BTN_BOOT && e.press == PRESS_SHORT) { screen = SETTINGS; break; }

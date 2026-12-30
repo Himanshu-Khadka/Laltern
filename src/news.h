@@ -14,8 +14,9 @@ String newsMailAddress();   // where AI apps send mail to
 String newsBoxUrl();        // the same mailbox for apps that can call a web address
 
 // Fetches what is new from the chosen source and keeps it. count: how many
-// briefings came in, 0 when there was nothing new.
-bool newsFetch(int& count, String& why, StopFn stop);
+// briefings came in, 0 when there was nothing new. byHand: the owner pressed
+// the button, so an AI is asked even if today's briefing is already here.
+bool newsFetch(int& count, String& why, StopFn stop, bool byHand = false);
 // Takes one briefing that an app sent straight to the reader.
 void newsAccept(Briefing& b);
 

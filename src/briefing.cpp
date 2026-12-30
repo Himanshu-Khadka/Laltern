@@ -208,6 +208,32 @@ bool briefingParse(const std::string& body, Briefing& out, std::string& why, siz
   return true;
 }
 
+bool briefingFromAnswer(const std::string& text, Briefing& out) {
+  Briefing b;
+  size_t from = 0;
+  // Some words of welcome may come before the title; they are left out.
+  for (size_t p = 0, lines = 0; p < text.size() && lines < 12; lines++) {
+    size_t e = text.find('\n', p);
+    if (e == std::string::npos) e = text.size();
+    const std::string l = text.substr(p, e - p);
+    const size_t t = l.find_first_not_of(" \t*#");
+    p = e + 1;
+    if (t == std::string::npos || strncasecmp(l.c_str() + t, "title:", 6)) continue;
+    b.title = oneLine(plain(l.substr(t + 6)), kMaxTitle);
+    while (!b.title.empty() && b.title[0] == '*') b.title.erase(0, 1);
+    b.title = trim(b.title);
+    from = p < text.size() ? p : text.size();
+    break;
+  }
+  std::string body = text.substr(from);
+  if (body.size() > kMaxNews) body = cut(body, kMaxNews);
+  briefingFromText(body, b);
+  if (b.sections.empty()) return false;
+  if (b.title.empty()) b.title = "Briefing";
+  out = b;
+  return true;
+}
+
 std::string briefingToJson(const Briefing& b) {
   JsonDocument doc;
   doc["title"] = b.title;

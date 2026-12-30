@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <memory>
 #include "board.h"
+#include "chunked.h"
 #include "schedule.h"
 #include "settings.h"
 
@@ -101,22 +102,29 @@ static bool getOnce(const String& url, Download& d, String& why, bool& again) {
     client.reset(new NetworkClient());
   }
   HTTPClient http;
-  http.useHTTP10(true);  // a plain stream of bytes, no chunks
+  // Version 1.0 gives a plain stream of bytes. Some services only answer 1.1.
+  const bool posting = d.post.length() > 0;
+  http.useHTTP10(!posting);
   http.setReuse(false);
   http.setUserAgent(EZREAD_NAME "/" EZREAD_VERSION);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // GitHub hands downloads to another server
   http.setRedirectLimit(5);
   http.setConnectTimeout(10000);
-  http.setTimeout(10000);
+  http.setTimeout(posting ? 60000 : 10000);
   if (!http.begin(*client, url)) { why = "the address is not valid"; return false; }
   if (d.key.length()) http.addHeader("Authorization", "Bearer " + d.key);
-  const char* keep[] = {"Date"};
-  http.collectHeaders(keep, 1);
-  const int code = http.GET();
+  for (const auto& h : d.headers) http.addHeader(h.first, h.second);
+  const char* keep[] = {"Date", "Transfer-Encoding"};
+  http.collectHeaders(keep, 2);
+  const int code = posting ? http.sendRequest("POST", (uint8_t*)d.post.c_str(), d.post.length()) : http.GET();
+  if (posting && code != HTTPC_ERROR_CONNECTION_REFUSED) d.sent = true;
+  d.code = code > 0 ? code : 0;
+  if (secure && code > 0) setClock(http.header("Date"));
   if (code != 200) {
     if (code > 0) {
       why = host + " answered " + String(code);
       again = code >= 500;
+      if (posting && http.getSize() < 16 * 1024) d.error = http.getString().substring(0, 4096);
     } else {
       char detail[80] = "";
       const int err = secure ? ((NetworkClientSecure*)client.get())->lastError(detail, sizeof detail) : 0;
@@ -127,30 +135,40 @@ static bool getOnce(const String& url, Download& d, String& why, bool& again) {
     http.end();
     return false;
   }
-  if (secure) setClock(http.header("Date"));
   const int size = http.getSize();
   if ((d.exactSize && size >= 0 && size != (int)d.exactSize) || (size > 0 && (uint32_t)size > d.maxSize)) {
     why = "the download has the wrong size";
     http.end();
     return false;
   }
+  const bool chunked = http.header("Transfer-Encoding").equalsIgnoreCase("chunked");
+  Unchunk chunks;
   NetworkClient* in = http.getStreamPtr();
   std::unique_ptr<uint8_t[]> buf(new uint8_t[4096]);
   uint32_t got = 0, moved = millis();
+  const uint32_t began = moved;
   bool ok = true;
   while (size < 0 || got < (uint32_t)size) {
     if (d.stop && d.stop()) { why = "stopped"; ok = false; break; }
+    if (d.totalMs && millis() - began > d.totalMs) { why = host + " did not finish in time"; ok = false; break; }
     int n = in->available();
     if (n > 0) {
       n = in->read(buf.get(), n > 4096 ? 4096 : n);
       if (n <= 0) continue;
+      moved = millis();
+      if (chunked) n = chunks.feed(buf.get(), n);
       got += n;
       if (got > d.maxSize) { why = "the answer is too long"; ok = false; break; }
-      if (!d.take(buf.get(), n, got)) { why = "it could not be saved"; ok = false; break; }
-      moved = millis();
+      if (n && !d.take(buf.get(), n, got)) {
+        if (d.enough) break;
+        why = "it could not be saved";
+        ok = false;
+        break;
+      }
+      if (chunks.done || chunks.broken) break;
     } else if (!in->connected()) {
       break;
-    } else if (millis() - moved > 15000) {
+    } else if (millis() - moved > d.idleMs) {
       why = "the connection broke off";
       again = true;
       ok = false;
@@ -161,7 +179,8 @@ static bool getOnce(const String& url, Download& d, String& why, bool& again) {
   }
   http.end();
   if (!ok) return false;
-  if ((size > 0 && got != (uint32_t)size) || (d.exactSize && got != d.exactSize)) {
+  if (d.enough) return true;
+  if ((chunked && !chunks.done) || (size > 0 && got != (uint32_t)size) || (d.exactSize && got != d.exactSize)) {
     why = "the connection broke off";
     again = got == 0;
     return false;
@@ -174,7 +193,7 @@ bool netGet(const String& url, Download& d, String& why) {
     bool again;
     if (getOnce(url, d, why, again)) return true;
     Serial.printf("[net] %s\n", why.c_str());
-    if (!again || attempt == 2 || (d.stop && d.stop())) return false;
+    if (!again || d.sent || attempt == 2 || (d.stop && d.stop())) return false;
     delay(1500);
   }
 }
@@ -190,4 +209,10 @@ bool netGetText(const String& url, const String& key, uint32_t maxSize, String& 
   };
   out = "";
   return netGet(url, d, why);
+}
+
+bool netGetTime(const String& url) {
+  String out, why;
+  netGetText(url, "", 64 * 1024, out, why);
+  return clockKnown(time(nullptr));
 }
