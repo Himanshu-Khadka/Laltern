@@ -19,6 +19,7 @@ RTC_DATA_ATTR static int tries = 0;
 bool newsOn() {
   if (settings.homeSsid.isEmpty()) return false;
   if (settings.newsSource == NEWS_ASK) return settings.askKey.length() > 0;
+  if (settings.newsSource == NEWS_INBOX) return inboxAddress().length() > 0;
   return settings.newsSource == NEWS_MAILBOX || (settings.newsSource == NEWS_ADDRESS && settings.newsUrl.length());
 }
 
@@ -145,6 +146,74 @@ static bool fetchMailbox(int& count, String& why, StopFn stop) {
   return true;
 }
 
+String inboxAddress() { return settings.inboxUrl.length() ? settings.inboxUrl : String(kInboxAddress); }
+
+// Sends `post` to the inbox, or asks for something without it.
+static bool inboxCall(const String& path, const String& post, String& out, String& why, StopFn stop, int* code = nullptr) {
+  Download d;
+  d.maxSize = 160 * 1024;  // five long briefings
+  d.key = settings.inboxId + "." + settings.inboxKey;
+  d.stop = stop;
+  d.post = post;
+  if (post.length()) d.headers.push_back({"Content-Type", "application/json"});
+  d.take = [&](const uint8_t* p, size_t n, uint32_t got) {
+    if (got == n) out = "";
+    return out.concat((const char*)p, n);
+  };
+  out = "";
+  const bool ok = inboxAddress().length() && netGet(inboxAddress() + path, d, why);
+  if (code) *code = d.code;
+  return ok;
+}
+
+bool inboxGetApps(std::vector<InboxApp>& apps, String& why) {
+  String body;
+  if (!inboxCall("/v1/reader", "{\"send\":\"" + settings.inboxSend + "\"}", body, why, nullptr)) return false;
+  if (inboxApps(body.c_str(), apps)) return true;
+  why = "the inbox gave an answer EZREAD can't read";
+  return false;
+}
+
+bool inboxGetCode(InboxCode& code, String& why) {
+  String body;
+  if (!inboxCall("/v1/code", "{}", body, why, nullptr)) return false;
+  if (inboxCode(body.c_str(), code)) return true;
+  why = "the inbox gave an answer EZREAD can't read";
+  return false;
+}
+
+bool inboxDisconnect(String& why) {
+  String body;
+  return inboxCall("/v1/disconnect", "{}", body, why, nullptr);
+}
+
+void inboxClose() {
+  String body, why;
+  inboxCall("/v1/close", "{}", body, why, nullptr);
+}
+
+static bool fetchInbox(int& count, String& why, StopFn stop) {
+  String body;
+  int code = 0;
+  if (!inboxCall("/v1/news?after=" + settings.inboxMark, "", body, why, stop, &code)) {
+    if (code != 401) return false;
+    // The inbox doesn't know this reader: it is new there, or was away for
+    // more than a year. Then there is no news either.
+    std::vector<InboxApp> apps;
+    return inboxGetApps(apps, why);
+  }
+  InboxNews got;
+  if (!inboxNews(body.c_str(), got)) { why = "the inbox gave an answer EZREAD can't read"; return false; }
+  for (Briefing& b : got.news) newsAccept(b);
+  count = got.news.size();
+  // Kept only now, so that nothing is lost when the battery ends in between.
+  if (settings.inboxMark != got.mark.c_str()) {
+    settings.inboxMark = got.mark.c_str();
+    settingsSave();
+  }
+  return true;
+}
+
 static bool fetchAddress(int& count, String& why, StopFn stop) {
   if (!newsAddressOk(settings.newsUrl.c_str())) { why = "the news address is not valid"; return false; }
   String body;
@@ -213,7 +282,9 @@ bool newsFetch(int& count, String& why, StopFn stop, bool byHand) {
       ok = fetchAnswer(count, why, stop, asked);
     }
   } else if (ok) {
-    ok = settings.newsSource == NEWS_ADDRESS ? fetchAddress(count, why, stop) : fetchMailbox(count, why, stop);
+    ok = settings.newsSource == NEWS_ADDRESS ? fetchAddress(count, why, stop)
+         : settings.newsSource == NEWS_INBOX ? fetchInbox(count, why, stop)
+                                             : fetchMailbox(count, why, stop);
   }
   if (count > 0) {
     settings.newsAt = (uint32_t)time(nullptr);

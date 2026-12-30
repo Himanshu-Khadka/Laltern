@@ -9,6 +9,7 @@
 #include "ask.h"
 #include "briefing.h"
 #include "chunked.h"
+#include "inbox.h"
 #include "mcp.h"
 #include "release.h"
 #include "schedule.h"
@@ -399,8 +400,37 @@ static void agents() {
   CHECK(read(mcpAnswer({body("initialize"), "2026-07-28", "initialize", ""}, tools)) == 404); CHECK(d["error"]["code"] == -32601);
 }
 
+static void inbox() {
+  InboxNews n;
+  CHECK(inboxNews("{\"ok\":true,\"mark\":\"abc.12\",\"news\":[{\"title\":\"One\",\"from\":\"Claude\",\"at\":1798660000,\"sections\":[{\"heading\":\"World\",\"text\":\"Calm.\"}]},{\"title\":\"Two\",\"text\":\"T\",\"at\":1798660100}]}", n));
+  SAME(n.mark, "abc.12"); CHECK(n.news.size() == 2);
+  SAME(n.news[0].title, "One"); SAME(n.news[0].from, "Claude"); CHECK(n.news[0].at == 1798660000); SAME(n.news[0].sections[0].heading, "World");
+  SAME(n.news[1].sections[0].text, "T");
+  CHECK(inboxNews("{\"mark\":\"abc.12\",\"news\":[]}", n)); CHECK(n.news.empty());
+  // One that can't be shown doesn't hold up the others.
+  CHECK(inboxNews("{\"mark\":\"a.1\",\"news\":[{},5,null,\"x\",{\"title\":\"Good\",\"text\":\"T\"}]}", n)); CHECK(n.news.size() == 1); SAME(n.news[0].title, "Good");
+  std::string many = "{\"mark\":\"a.9\",\"news\":[";
+  for (int i = 0; i < 9; i++) many += std::string(i ? "," : "") + "{\"title\":\"N\",\"text\":\"" + std::string(15000, 'x') + "\"}";
+  CHECK(inboxNews(many + "]}", n)); CHECK(n.news.size() == 5); CHECK(n.news[4].sections[0].text.size() == 15000);
+  n.mark = "keep";
+  for (const char* bad : {"", "{", "[]", "null", "<html>", "{\"news\":{}}", "{\"news\":[],\"mark\":\"a&b=c\"}", "{\"news\":[],\"mark\":\"a b\"}"}) CHECK(!inboxNews(bad, n));
+  CHECK(!inboxNews("{\"news\":[],\"mark\":\"" + std::string(41, 'a') + "\"}", n)); SAME(n.mark, "keep");
+
+  std::vector<InboxApp> a;
+  CHECK(inboxApps("{\"ok\":true,\"apps\":[{\"name\":\"Claude\",\"since\":1798660000,\"used\":1}]}", a)); CHECK(a.size() == 1); SAME(a[0].name, "Claude"); CHECK(a[0].since == 1798660000);
+  CHECK(inboxApps("{\"apps\":[]}", a)); CHECK(a.empty()); CHECK(!inboxApps("{}", a)); CHECK(!inboxApps("no", a));
+
+  InboxCode c;
+  CHECK(inboxCode("{\"code\":\"ABCD2345\",\"minutes\":15,\"address\":\"https://inbox.example.com/mcp\"}", c));
+  SAME(c.code, "ABCD-2345"); SAME(c.address, "https://inbox.example.com/mcp"); CHECK(c.minutes == 15);
+  for (const char* bad : {"{}", "{\"code\":\"ABC\",\"address\":\"x\"}", "{\"code\":\"ABCD<345\",\"address\":\"x\"}", "{\"code\":\"ABCD2345\"}"}) CHECK(!inboxCode(bad, c));
+
+  for (const char* ok : {"https://inbox.example.com", "https://a.b.workers.dev", "http://192.168.1.5:8787", "http://box.local"}) CHECK(inboxAddressOk(ok));
+  for (const char* bad : {"", "https://", "http://inbox.example.com", "https://a.com/x", "https://a.com?x", "https://u@a.com", "ftp://a.com", "inbox.example.com"}) CHECK(!inboxAddressOk(bad));
+}
+
 int main() {
-  versions(); times(); waking(); briefings(); mailbox(); doors(); chunks(); asking(); agents();
+  versions(); times(); waking(); briefings(); mailbox(); doors(); chunks(); asking(); agents(); inbox();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

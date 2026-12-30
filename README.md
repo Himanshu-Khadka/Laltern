@@ -85,53 +85,69 @@ on the sleep screen and sleeps on. Press down to read on, or open **News** at
 the top of the library. Up and down turn pages and go to older briefings; the
 last 20 are kept on the memory card.
 
-There are four ways, all set up on the Wi-Fi page (see "Sending books over
+There are five ways, all set up on the Wi-Fi page (see "Sending books over
 Wi-Fi") under **News from AI apps**. Save your home Wi-Fi first.
 
-| Way | You need | Email |
+| Way | You need | Extra cost |
 |---|---|---|
-| Ask an AI directly | An API key from Anthropic, OpenAI, xAI or Google | No |
-| Private mailbox | ChatGPT, Grok or Claude with a scheduled task, or any app that can call a web address | Only for the AI apps |
-| Your own web address | A place that serves the text | No |
-| Straight to the reader | An AI agent or program on your home network, and the reader on the charger or its Wi-Fi page open | No |
+| Claude or ChatGPT, on the plan you already have | An app that can use a custom connector and run on a schedule | None |
+| By email, through a private mailbox | An AI app that can send mail on a schedule | None |
+| Your own web address | A place that serves the text | None |
+| Straight to the reader | An AI agent or program on your home network, and the reader on the charger or its Wi-Fi page open | None |
+| Ask an AI with an API key | A key from Anthropic, OpenAI, xAI or Google | The service charges for every briefing |
 
 If nothing is there at the set time, EZREAD looks again after 15 minutes, 45
 minutes and 2 hours.
 
-### Ask an AI directly
+### Claude or ChatGPT, on the plan you already have
 
-EZREAD asks the AI itself: once a day it sends your question, the AI searches
-the web and writes the briefing, and EZREAD shows it.
+A sleeping reader can't be reached from the internet. So EZREAD has an online
+inbox: the AI app leaves the briefing there, and the reader picks it up when it
+wakes. The app writes it as part of your normal plan, without an API key.
 
-1. Make an API key at the service: Claude (platform.claude.com), ChatGPT
-   (platform.openai.com), Grok (console.x.ai) or Gemini (aistudio.google.com).
-   A chat subscription such as Claude Pro or ChatGPT Plus does not include one.
-2. On the Wi-Fi page choose **Ask an AI directly**, pick the service, paste the
-   key and say what you want to read about. Set the time and press Save.
-3. Open **News** on the reader and press centre to try it right away.
+1. On the Wi-Fi page choose **From Claude or ChatGPT, on the plan I already
+   have** and press **Get a code**. The page shows the address of the inbox and
+   a code, which is also on the reader's screen.
+2. In the app, add the address as a connector. Its sign-in page asks for the
+   code. The code works once, for 15 minutes.
+3. Give the app the task from the page and let it run every morning, a little
+   before the time EZREAD gets the news. Tell it in the task to send without
+   asking first.
+4. To try it, ask the app to send something now. Then open **News** on the
+   reader and press centre.
+
+- **Claude**: Customize → Connectors → add a custom connector. It works on every
+  plan; Free allows one custom connector. Set the tool to run without asking.
+  Scheduled tasks need a paid plan, and a channel in Claude Duet can do it too.
+- **ChatGPT**: on the web, Plugins → plus button → add custom MCP server. OpenAI's
+  help page names only Business, Enterprise and Edu for connectors that can send
+  something; whether Plus and Pro allow it is not clear from its pages. In
+  December 2026 people also reported that ChatGPT asks for a yes at every run.
+  If yours does, let it send the briefing by email instead, as below.
+- **Other apps** that speak MCP over the web work the same way. Programs post
+  to the inbox with the key shown under **For programs**:
+
+```
+curl https://YOUR-INBOX/v1/news -H "Authorization: Bearer YOUR-KEY" \
+  -d '{"title":"Morning briefing","text":"WORLD\nOne or two sentences."}'
+```
 
 Good to know:
 
-- The service charges your key for every briefing. By our estimate that is
-  between a few cents and 30 cents, depending on the model and on how much it
-  searches. Set a spending limit at the service. You can type a smaller, cheaper
-  model in the model field; left empty, EZREAD uses `claude-sonnet-5-6`,
-  `gpt-6.2-sol`, `grok-4.7` or `gemini-3.8-flash`. Gemini only searches the
-  web with a paid key.
-- EZREAD asks at the time you set, and when you press centre in News. If an
-  answer breaks off it asks once more two hours later, not again that day.
-- The key is kept in the reader's memory, not on the card, and the page never
-  shows it again. It only goes to the service it belongs to, over a connection
-  whose certificate is checked. On the way from your phone to the reader it
-  crosses your home Wi-Fi unprotected; to avoid that, paste it while your phone
-  is on EZREAD's own network (press centre on the Wi-Fi screen).
+- An app you connect can only leave news for your reader. It can't read what
+  others left, and it can't see your books or your Wi-Fi.
+- The inbox keeps a briefing until the reader has it, at most 3 days, and takes
+  up to 20 a day. The texts are not encrypted for the reader alone, so whoever
+  runs the inbox could read them while they wait. Leave private matters out.
+- **Disconnect all** on the page locks every app out. **New address and key** also
+  deletes the inbox and starts a new one, for example when you give the reader away.
+- You can run the inbox yourself: see [inbox/](inbox/README.md).
 
-### Private mailbox
+### By email, through a private mailbox
 
-A sleeping reader can't be reached from the internet, so the AI app leaves the
-briefing in a mailbox and EZREAD picks it up there.
+The AI app mails the briefing to a mailbox and EZREAD picks it up there.
 
-1. On the Wi-Fi page choose **From a private mailbox**, set the time, and copy
+1. On the Wi-Fi page choose **By email, through a private mailbox**, set the time, and copy
    the mail address (`ntfy-ezread-…@ntfy.sh`). Press Save.
 2. Send a short test mail to that address yourself, then open **News** on the
    reader and press centre. If it shows up, the reader is ready.
@@ -160,7 +176,8 @@ chose on the reader:
   waits for you. Scheduled tasks need a paid plan.
 - **Grok**: connect Gmail under Connectors and allow it to send. Create an
   automation at grok.com/automations with the text above.
-- **ChatGPT**: connect Gmail, and create a scheduled task with the text above.
+- **ChatGPT**: a dot can mail from its own address; tell it that it may send to
+  this one. Or connect Gmail, and create a scheduled task with the text above.
   Since late 2026 some people report that ChatGPT's safety checks stop mails
   that a task sends on its own. If yours don't arrive, create the task in Work
   mode, or use one of the other two apps.
@@ -229,6 +246,34 @@ All these ways take the same JSON or plain text, up to 16 KB:
 In plain text, a short line in CAPITALS, a line starting with `#` or a short line
 ending with a colon becomes a heading, `- ` makes a list, and a first line
 `From: name` names the sender.
+
+### Ask an AI with an API key
+
+EZREAD asks the AI itself: once a day it sends your question, the AI searches
+the web and writes the briefing, and EZREAD shows it.
+
+1. Make an API key at the service: Claude (platform.claude.com), ChatGPT
+   (platform.openai.com), Grok (console.x.ai) or Gemini (aistudio.google.com).
+   A chat subscription such as Claude Pro or ChatGPT Plus does not include one.
+2. On the Wi-Fi page choose **Ask an AI with an API key**, pick the service, paste the
+   key and say what you want to read about. Set the time and press Save.
+3. Open **News** on the reader and press centre to try it right away.
+
+Good to know:
+
+- The service charges your key for every briefing. By our estimate that is
+  between a few cents and 30 cents, depending on the model and on how much it
+  searches. Set a spending limit at the service. You can type a smaller, cheaper
+  model in the model field; left empty, EZREAD uses `claude-sonnet-5-6`,
+  `gpt-6.2-sol`, `grok-4.7` or `gemini-3.8-flash`. Gemini only searches the
+  web with a paid key.
+- EZREAD asks at the time you set, and when you press centre in News. If an
+  answer breaks off it asks once more two hours later, not again that day.
+- The key is kept in the reader's memory, not on the card, and the page never
+  shows it again. It only goes to the service it belongs to, over a connection
+  whose certificate is checked. On the way from your phone to the reader it
+  crosses your home Wi-Fi unprotected; to avoid that, paste it while your phone
+  is on EZREAD's own network (press centre on the Wi-Fi screen).
 
 ## Prepare the memory card
 
@@ -422,6 +467,8 @@ but was written without the board connected:
   services' documentation of December 2026.
 - Changing the Wi-Fi on the real radio, and a real agent using the MCP server.
 - A real mail from ChatGPT, Grok or Claude through ntfy.sh.
+- The online inbox with the real Claude and ChatGPT. It was tested with the
+  official MCP client and with stand-ins that sign in the same way.
 - Waking by the timer, how exactly the clock runs asleep, and what a day of
   news and updates takes from the battery.
 - The Wi-Fi page on a real phone, including scanning the code and the sign-in

@@ -1,0 +1,16 @@
+{
+  // The online inbox for EZREAD readers. See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ezread-inbox",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Kept off, so that no news text and no address of a visitor is written to a log.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [
+      { "name": "READERS", "class_name": "Reader" },
+      { "name": "DESK", "class_name": "Desk" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reader", "Desk"] }]
+}
