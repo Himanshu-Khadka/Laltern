@@ -19,6 +19,13 @@ String randomString(const char* alphabet, int n) {
 static String secret() { return randomString("abcdefghjkmnpqrstuvwxyz23456789", 24); }
 void settingsNewMailbox() { settings.newsBox = "ezread-" + secret(); }
 void settingsNewKey() { settings.newsKey = secret(); }
+void settingsNewInbox() {
+  const char* a = "abcdefghjkmnpqrstuvwxyz23456789";
+  settings.inboxId = randomString(a, 16);
+  settings.inboxKey = randomString(a, 32);
+  settings.inboxSend = randomString(a, 32);
+  settings.inboxMark = "";
+}
 
 void settingsApplyTimeZone() {
   setenv("TZ", settings.timeZone.isEmpty() ? "UTC0" : settings.timeZone.c_str(), 1);
@@ -58,21 +65,27 @@ void settingsLoad() {
   settings.newsSeen = prefs.getUInt("nseen", 0);
   settings.newsPrint = prefs.getUInt("nprint", 0);
   settings.newsOnGlass = prefs.getBool("nglass", false);
+  settings.inboxUrl = prefs.getString("iurl", "");
+  settings.inboxId = prefs.getString("iid", "");
+  settings.inboxKey = prefs.getString("ikey", "");
+  settings.inboxSend = prefs.getString("isend", "");
+  settings.inboxMark = prefs.getString("imark", "");
   prefs.end();
   if (settings.textSize < 0 || settings.textSize > 3) settings.textSize = 1;
   if (settings.orientation < 0 || settings.orientation > 3) settings.orientation = 1;
   if (settings.refreshMode < 0 || settings.refreshMode > 1) settings.refreshMode = 0;
   if (settings.refreshEvery != 0 && (settings.refreshEvery < 2 || settings.refreshEvery > 50)) settings.refreshEvery = 8;
-  if (settings.newsSource < NEWS_OFF || settings.newsSource > NEWS_ASK) settings.newsSource = NEWS_OFF;
+  if (settings.newsSource < NEWS_OFF || settings.newsSource > NEWS_INBOX) settings.newsSource = NEWS_OFF;
   if (settings.askService < 0 || settings.askService >= ASK_COUNT) settings.askService = 0;
   if (settings.newsMinute < 0 || settings.newsMinute > 1439) settings.newsMinute = 7 * 60;
   settingsApplyTimeZone();
   bool changed = migrate;
   // With Wi-Fi off the chip's random numbers need this extra noise source.
-  const bool fresh = settings.newsBox.isEmpty() || settings.newsKey.isEmpty() || settings.apPass.length() < 8;
+  const bool fresh = settings.newsBox.isEmpty() || settings.newsKey.isEmpty() || settings.inboxId.isEmpty() || settings.apPass.length() < 8;
   if (fresh) bootloader_random_enable();
   if (settings.newsBox.isEmpty()) { settingsNewMailbox(); changed = true; }
   if (settings.newsKey.isEmpty()) { settingsNewKey(); changed = true; }
+  if (settings.inboxId.isEmpty()) { settingsNewInbox(); changed = true; }
   if (settings.apPass.length() < 8) {
     // No look-alike characters, so it is easy to type on a phone.
     settings.apPass = randomString("abcdefghjkmnpqrstuvwxyz23456789", 8);
@@ -117,5 +130,10 @@ void settingsSave() {
   prefs.putUInt("nseen", settings.newsSeen);
   prefs.putUInt("nprint", settings.newsPrint);
   prefs.putBool("nglass", settings.newsOnGlass);
+  prefs.putString("iurl", settings.inboxUrl);
+  prefs.putString("iid", settings.inboxId);
+  prefs.putString("ikey", settings.inboxKey);
+  prefs.putString("isend", settings.inboxSend);
+  prefs.putString("imark", settings.inboxMark);
   prefs.end();
 }

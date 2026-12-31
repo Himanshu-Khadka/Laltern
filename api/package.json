@@ -1,0 +1,13 @@
+{
+  "name": "ezread-news-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Where AI apps leave the morning news for an EZREAD reader",
+  "type": "module",
+  "main": "server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

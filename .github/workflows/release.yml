@@ -5,7 +5,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "assets/**", "firmware/**"]
+    paths-ignore: ["**.md", "assets/**", "firmware/**", "api/**"]
   workflow_dispatch:
 
 permissions:

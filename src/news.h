@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <vector>
 #include "briefing.h"
+#include "inbox.h"
 #include "net.h"
 #include "schedule.h"
 
@@ -12,6 +13,14 @@
 bool newsOn();
 String newsMailAddress();   // where AI apps send mail to
 String newsBoxUrl();        // the same mailbox for apps that can call a web address
+
+// The online inbox (see inbox.h). These ask it over the home Wi-Fi, which must
+// be joined already.
+String inboxAddress();                                      // empty: none is set up
+bool inboxGetApps(std::vector<InboxApp>& apps, String& why);  // also opens the inbox
+bool inboxGetCode(InboxCode& code, String& why);
+bool inboxDisconnect(String& why);                          // all apps
+void inboxClose();                                          // deletes everything there
 
 // Fetches what is new from the chosen source and keeps it. count: how many
 // briefings came in, 0 when there was nothing new. byHand: the owner pressed

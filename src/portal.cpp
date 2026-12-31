@@ -481,8 +481,49 @@ static void handleClock() {
   server->send(204);
 }
 
+// Connecting AI apps through the online inbox: a code to type in the app, the
+// list of connected apps, or disconnecting them all.
+static void handleInbox() {
+  if (!guard()) return;
+  touch();
+  const String what = server->arg("do");
+  if (inboxAddress().isEmpty()) return sendError(400, "No inbox is set up yet");
+  if (home != HOME_UP) return sendError(409, "EZREAD needs your home Wi-Fi for this. Save it below first.");
+  String why;
+  std::vector<InboxApp> apps;
+  InboxCode code;
+  bool ok = what != "disconnect" || inboxDisconnect(why);
+  ok = ok && inboxGetApps(apps, why);
+  if (ok && what == "code") ok = inboxGetCode(code, why);
+  if (!ok) return sendError(502, ("The inbox can't be reached: " + why).c_str());
+  JsonDocument doc;
+  doc["ok"] = true;
+  JsonArray a = doc["apps"].to<JsonArray>();
+  for (const InboxApp& x : apps) {
+    JsonObject o = a.add<JsonObject>();
+    o["name"] = x.name;
+    o["since"] = x.since;
+  }
+  if (what == "code") {
+    doc["code"] = code.code;
+    doc["address"] = code.address;
+    doc["minutes"] = code.minutes;
+    lastEvent = "Code for your AI app: " + String(code.code.c_str());
+    changed = true;
+    if (settings.newsSource != NEWS_INBOX) {
+      settings.newsSource = NEWS_INBOX;
+      settingsSave();
+    }
+  }
+  sendJson(200, doc);
+}
+
 static void sendSetup() {
   JsonDocument doc;
+  doc["inbox"] = inboxAddress();
+  doc["inboxUrl"] = settings.inboxUrl;
+  doc["inboxPost"] = inboxAddress() + "/v1/news";
+  doc["inboxSend"] = settings.inboxId + "." + settings.inboxSend;
   doc["source"] = settings.newsSource;
   doc["minute"] = settings.newsMinute;
   doc["mail"] = newsMailAddress();
@@ -515,7 +556,7 @@ static void handleSetupPost() {
   const int source = server->arg("source").toInt(), minute = server->arg("minute").toInt();
   String url = server->arg("url");
   url.trim();
-  if (source < NEWS_OFF || source > NEWS_ASK || minute < 0 || minute > 1439) return sendError(400, "Not a setting");
+  if (source < NEWS_OFF || source > NEWS_INBOX || minute < 0 || minute > 1439) return sendError(400, "Not a setting");
   if (url.length() ? !newsAddressOk(url.c_str()) : source == NEWS_ADDRESS)
     return sendError(400, "The address must start with https:// (http:// only works inside your home network)");
   if (server->arg("urlKey").length() > 200) return sendError(400, "The key is too long");
@@ -539,6 +580,18 @@ static void handleSetupPost() {
     if (askWhat.length() > 1500) return sendError(400, "What to write about is too long");
   }
   if (source == NEWS_ASK && askKey.isEmpty()) return sendError(400, "Paste the API key first");
+  String inbox = server->arg("inboxUrl");
+  inbox.trim();
+  while (inbox.endsWith("/")) inbox.remove(inbox.length() - 1);
+  if (inbox.length() && !inboxAddressOk(inbox.c_str())) return sendError(400, "The inbox address must look like https://inbox.example.com");
+  if (source == NEWS_INBOX && inbox.isEmpty() && !kInboxAddress[0]) return sendError(400, "Fill in the address of an inbox first");
+  const bool renew = server->arg("renew") == "1";
+  if (renew || inbox != settings.inboxUrl) {
+    // Never show one inbox the keys of another. The old one forgets this reader.
+    if (settings.newsSource == NEWS_INBOX && home == HOME_UP) inboxClose();
+    settings.inboxUrl = inbox;
+    settingsNewInbox();
+  }
   settings.askService = service;
   settings.askKey = askKey;
   settings.askModel = askModel;
@@ -553,7 +606,7 @@ static void handleSetupPost() {
   if (server->arg("urlKey").length()) settings.newsUrlKey = server->arg("urlKey");
   settings.newsListen = server->arg("listen") == "1";
   settings.autoUpdate = server->arg("autoUpdate") == "1";
-  if (server->arg("renew") == "1") {
+  if (renew) {
     settingsNewMailbox();
     settingsNewKey();
     settings.newsSeen = 0;
@@ -603,6 +656,7 @@ bool portalStart() {
   server->on("/api/clock", HTTP_POST, handleClock);
   server->on("/api/setup", HTTP_GET, handleSetupGet);
   server->on("/api/setup", HTTP_POST, handleSetupPost);
+  server->on("/api/inbox", HTTP_POST, handleInbox);
   addNewsRoutes();
   server->onNotFound(handleNotFound);
   server->begin();

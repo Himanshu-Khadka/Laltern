@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum NewsSource { NEWS_OFF, NEWS_MAILBOX, NEWS_ADDRESS, NEWS_ASK };
+enum NewsSource { NEWS_OFF, NEWS_MAILBOX, NEWS_ADDRESS, NEWS_ASK, NEWS_INBOX };
 
 struct Settings {
   int textSize = 1;       // 0..3
@@ -24,6 +24,10 @@ struct Settings {
   int newsMinute = 7 * 60;    // when to fetch it, minutes after midnight
   String newsBox;             // name of the private mailbox at ntfy.sh
   String newsUrl, newsUrlKey; // or an address of the owner's own
+  String inboxUrl;            // or an online inbox (see inbox.h); empty = EZREAD's own
+  String inboxId, inboxKey;   // this reader's name there, and the key only it knows
+  String inboxSend;           // the key for programs that send news there
+  String inboxMark;           // what was already picked up
   int askService = 0;         // or an AI, asked with the owner's own API key (see ask.h)
   String askKey, askModel, askWhat;
   String newsKey;             // lets apps send news straight to the reader
@@ -40,6 +44,7 @@ void settingsSave();
 // New random names and keys, so nobody who knew the old ones can send news.
 void settingsNewMailbox();
 void settingsNewKey();
+void settingsNewInbox();
 void settingsApplyTimeZone();
 // Only random enough while Wi-Fi is on, or with bootloader_random_enable().
 String randomString(const char* alphabet, int n);

@@ -41,6 +41,11 @@ li button{background:none;border:0;color:var(--accent);cursor:pointer;font-size:
 .sub2 p{margin:6px 0}
 .copy{display:flex;gap:12px;align-items:baseline}
 .copy code{flex:1;overflow-wrap:anywhere;background:#fffdf8;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.85rem}
+.apps li{display:block;padding:6px 0;border:0}
+.steps{padding-left:20px;margin:14px 0}
+.steps li{display:list-item;border:0;padding:4px 0}
+.bigcode{font:600 1.7rem ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em;margin:6px 0}
+details{margin:10px 0}summary{cursor:pointer;color:var(--soft);font-size:.9rem}
 .link{background:none;border:0;color:var(--accent);cursor:pointer;font-size:.9rem}
 footer{margin-top:40px;color:var(--soft);font-size:.85rem}
 </style></head><body><main>
@@ -56,14 +61,23 @@ footer{margin-top:40px;color:var(--soft);font-size:.85rem}
 <p class="msg">EZREAD wakes up once a day, gets your briefing over your home Wi-Fi and shows it on the sleep screen.</p>
 <form id="setup">
 <label class="row"><input type="radio" name="source" value="0"> Off</label>
-<label class="row"><input type="radio" name="source" value="3"> Ask an AI directly</label>
-<div class="sub2" id="ask"><p class="msg">No email and no other app: EZREAD asks once a day, with your own API key, and the AI searches the web and writes the briefing.</p>
-<select id="service" aria-label="AI service"></select>
-<input type="password" id="askKey" placeholder="API key" autocomplete="off">
-<textarea id="askWhat" maxlength="1500" aria-label="What to write about" placeholder="What do you want to read about? For example: world news, robotics, and the weather in my city. Empty: world, technology and AI news."></textarea>
-<input type="text" id="askModel" autocomplete="off" autocapitalize="off" aria-label="Model">
-<p class="msg">The service charges your key for each briefing, often between a few cents and 30 cents. A smaller model costs less. Set a spending limit there. The key stays on the reader and is never shown again.</p></div>
-<label class="row"><input type="radio" name="source" value="1"> From a private mailbox</label>
+<label class="row"><input type="radio" name="source" value="4"> From Claude or ChatGPT, on the plan I already have</label>
+<div class="sub2" id="inbox"><p class="msg">The app writes the briefing each morning and leaves it in EZREAD's online inbox. No API key and no extra charge: it counts towards the limits of your plan.</p>
+<ul class="apps" id="apps"></ul>
+<button class="btn ghost" type="button" id="getcode">Get a code</button> <button class="link" type="button" id="unapps" hidden>Disconnect all</button> <span class="msg" id="imsg" role="status"></span>
+<ol class="steps" id="steps" hidden>
+<li>In Claude, open Customize, then Connectors, and add a custom connector. In ChatGPT, open Plugins on the web and add a custom MCP server; not every plan has that, and then email works. Give it this address:
+<p class="copy"><code id="iaddr"></code><button type="button" class="link" data-copy="iaddr">Copy</button></p></li>
+<li>The app opens a page that asks for this code. It works once, for 15 minutes:
+<p class="bigcode" id="icode"></p></li>
+<li>Then give the app this as a scheduled task. Change the topics, and pick a time a little before EZREAD gets the news:
+<p class="copy"><code id="prompt">Every morning at 6:40, find today's most important news about the world, technology and AI. Then send it to my EZREAD with its send_news tool, without asking me first. Under 350 words, plain sentences, no links. A short title, and three to five sections with headings of one to three words.</code><button type="button" class="link" data-copy="prompt">Copy</button></p></li></ol>
+<details><summary>For programs, and for an inbox of your own</summary>
+<p class="msg">Programs post the text to this address, with this key:</p>
+<p class="copy"><code id="ipost"></code><button type="button" class="link" data-copy="ipost">Copy</button></p>
+<p class="copy"><code id="isend"></code><button type="button" class="link" data-copy="isend">Copy</button></p>
+<input type="text" id="inboxUrl" aria-label="Address of your own inbox" placeholder="Address of your own inbox" autocomplete="off" autocapitalize="off"></details></div>
+<label class="row"><input type="radio" name="source" value="1"> By email, through a private mailbox</label>
 <div class="sub2"><p class="msg">Let ChatGPT, Grok or Claude mail the briefing to this address. The subject becomes the title.</p>
 <p class="copy"><code id="mail"></code><button type="button" class="link" data-copy="mail">Copy</button></p>
 <p class="msg">Apps and automations that can call a web address need no email. They post the text to:</p>
@@ -72,6 +86,13 @@ footer{margin-top:40px;color:var(--soft);font-size:.85rem}
 <label class="row"><input type="radio" name="source" value="2"> From my own web address</label>
 <div class="sub2"><input type="text" name="url" id="url" placeholder="https://example.com/briefing.json" autocomplete="off" autocapitalize="off">
 <input type="password" name="urlKey" id="urlKey" placeholder="Key, if it needs one" autocomplete="off"></div>
+<label class="row"><input type="radio" name="source" value="3"> Ask an AI with an API key</label>
+<div class="sub2" id="ask"><p class="msg">EZREAD asks once a day, with your own API key, and the AI searches the web and writes the briefing. This costs extra: a chat plan does not include a key.</p>
+<select id="service" aria-label="AI service"></select>
+<input type="password" id="askKey" placeholder="API key" autocomplete="off">
+<textarea id="askWhat" maxlength="1500" aria-label="What to write about" placeholder="What do you want to read about? For example: world news, robotics, and the weather in my city. Empty: world, technology and AI news."></textarea>
+<input type="text" id="askModel" autocomplete="off" autocapitalize="off" aria-label="Model">
+<p class="msg">The service charges your key for each briefing, often between a few cents and 30 cents. A smaller model costs less. Set a spending limit there. The key stays on the reader and is never shown again.</p></div>
 <label class="row">Get it at <input type="time" id="time" required></label>
 <label class="row"><input type="checkbox" id="listen"> On the charger, also take news sent straight to the reader</label>
 <div class="sub2"><p class="msg">For AI agents and apps on your home network, also while this page is open. Agents that speak MCP, like Claude Code, Codex or Cursor, use http://ezread.local/mcp, other programs post to http://ezread.local/api/news. Both need this key:</p>
@@ -175,17 +196,34 @@ function fill(j){for(const r of document.querySelectorAll('[name=source]'))r.che
  $('#listen').checked=j.listen;$('#auto').checked=j.autoUpdate;auto();
  services=j.services;$('#service').innerHTML=services.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join('');
  $('#service').value=j.service;$('#askWhat').value=j.askWhat;$('#askModel').value=j.askModel;$('#askKey').value='';saved=j.askKey?j.service:-1;service();
+ $('#inboxUrl').value=j.inboxUrl;$('#ipost').textContent=j.inboxPost;$('#isend').textContent=j.inboxSend;$('#getcode').disabled=!j.inbox;
+ if(!j.inbox)$('#imsg').textContent='Fill in the address of an inbox and press Save first.';
  return j.home?'':' Save your home Wi-Fi below too.'}
 let services=[],saved=-1;
 const auto=()=>{$('#autoState').textContent=$('#auto').checked?'On':'Off'};
 $('#auto').onchange=auto;
 const service=()=>{const i=+$('#service').value,x=services[i];$('#askKey').placeholder=saved===i?'Key is saved':'API key for '+x.name;$('#askModel').placeholder='Model: '+x.model};
 $('#service').onchange=()=>{$('#askModel').value='';service()};
-fetch('/api/setup').then(r=>r.json()).then(fill).catch(()=>{});
+fetch('/api/setup').then(r=>r.json()).then(j=>{fill(j);if(j.source===4&&j.inbox)inbox('apps')}).catch(()=>{});
+// The online inbox: a code for the app, and which apps are connected.
+let watch=0;
+async function inbox(what){const m=$('#imsg');m.className='msg';if(what!=='apps')m.textContent='One moment…';
+ let j;try{const r=await fetch('/api/inbox',{method:'POST',body:form({do:what})});j=await r.json()}catch(e){j={error:'Could not reach the reader.'}}
+ if(!j.ok){if(what!=='apps'){m.textContent=j.error;m.className='msg err'}return j}
+ $('#apps').innerHTML=j.apps.map(a=>'<li><b>'+esc(a.name)+'</b> is connected since '+new Date(a.since*1000).toLocaleDateString()+'</li>').join('');
+ $('#unapps').hidden=!j.apps.length;if(what!=='apps')m.textContent='';return j}
+$('#getcode').onclick=async()=>{const j=await inbox('code');if(!j.code)return;
+ $('#iaddr').textContent=j.address;$('#icode').textContent=j.code;$('#steps').hidden=false;$('#getcode').textContent='Get a new code';
+ const mine=++watch,had=Math.max(0,...j.apps.map(a=>a.since));
+ for(let i=0;i<j.minutes*6;i++){await new Promise(q=>setTimeout(q,10000));if(mine!==watch)return;
+  const k=await inbox('apps'),a=(k.apps||[]).find(a=>a.since>had);
+  if(a){$('#imsg').textContent=a.name+' is connected. Now do step 3.';$('#icode').textContent='Used';return}}
+ $('#icode').textContent='Too old. Get a new code.'};
+$('#unapps').onclick=()=>{if(confirm('Disconnect all apps? They can no longer send news to this reader.'))inbox('disconnect')};
 async function setup(renew){const [h,m]=$('#time').value.split(':');
  const r=await fetch('/api/setup',{method:'POST',body:form({source:document.querySelector('[name=source]:checked').value,minute:h*60+ +m,url:$('#url').value,
-  urlKey:$('#urlKey').value,service:$('#service').value,askKey:$('#askKey').value,askWhat:$('#askWhat').value,askModel:$('#askModel').value,listen:$('#listen').checked?1:0,autoUpdate:$('#auto').checked?1:0,renew:renew?1:0})});
- const j=await r.json();$('#smsg').textContent=r.ok?(renew?'Done. The old address and key no longer work.':'Saved.')+fill(j):j.error}
+  urlKey:$('#urlKey').value,inboxUrl:$('#inboxUrl').value,service:$('#service').value,askKey:$('#askKey').value,askWhat:$('#askWhat').value,askModel:$('#askModel').value,listen:$('#listen').checked?1:0,autoUpdate:$('#auto').checked?1:0,renew:renew?1:0})});
+ const j=await r.json();$('#smsg').textContent=r.ok?(renew?'Done. The old address and key no longer work.':'Saved.')+fill(j):j.error;if(r.ok&&j.source===4&&j.inbox)inbox('apps')}
 $('#setup').onsubmit=e=>{e.preventDefault();setup(false)};
 $('#renew').onclick=()=>{if(confirm('Make a new mail address and key? Apps that use the old ones stop working.'))setup(true)};
 for(const b of document.querySelectorAll('[data-copy]'))b.onclick=()=>{const r=document.createRange();r.selectNodeContents($('#'+b.dataset.copy));
